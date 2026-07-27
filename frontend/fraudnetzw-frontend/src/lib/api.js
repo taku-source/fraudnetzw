@@ -40,6 +40,11 @@ export async function login(email, password) {
   return data // { access_token, token_type }
 }
 
+export async function register(payload) {
+  const { data } = await api.post('/api/auth/register', payload)
+  return data
+}
+
 export async function fetchCurrentUser() {
   const { data } = await api.get('/api/auth/me')
   return data
