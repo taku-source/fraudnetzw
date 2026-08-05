@@ -39,8 +39,15 @@ export function AuthProvider({ children }) {
     setUser(null)
   }, [])
 
+  const refreshUser = useCallback(async () => {
+    const me = await fetchCurrentUser()
+    localStorage.setItem('fraudnetzw_user', JSON.stringify(me))
+    setUser(me)
+    return me
+  }, [])
+
   return (
-    <AuthContext.Provider value={{ user, login, logout, loading, error }}>
+    <AuthContext.Provider value={{ user, login, logout, refreshUser, loading, error }}>
       {children}
     </AuthContext.Provider>
   )

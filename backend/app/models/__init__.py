@@ -7,6 +7,7 @@ from app.models.rule_evaluation import RuleEvaluation
 from app.models.alert import Alert
 from app.models.blacklist import BlacklistEntry
 from app.models.events import SimSwapEvent, AuthenticationEvent
+from app.models.layer_evaluation import LayerEvaluation
 
 __all__ = [
     "SystemUser",
@@ -19,4 +20,5 @@ __all__ = [
     "BlacklistEntry",
     "SimSwapEvent",
     "AuthenticationEvent",
+    "LayerEvaluation",
 ]

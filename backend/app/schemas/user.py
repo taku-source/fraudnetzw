@@ -16,6 +16,22 @@ class SystemUserCreate(BaseModel):
     role: UserRole = UserRole.FRAUD_ANALYST
 
 
+class SystemUserUpdate(BaseModel):
+    full_name: Optional[str] = None
+    email: Optional[EmailStr] = None
+    phone_number: Optional[str] = None
+    department: Optional[str] = None
+
+
+class PasswordUpdate(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class SystemUserStatusUpdate(BaseModel):
+    account_status: AccountStatus
+
+
 class SystemUserOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 

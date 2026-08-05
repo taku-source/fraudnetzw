@@ -49,7 +49,18 @@ class RuleEvaluationOut(BaseModel):
     explanation: Optional[str] = None
 
 
+class LayerEvaluationOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    evaluation_id: uuid.UUID
+    layer_name: str
+    score: float
+    explanation: Optional[str] = None
+    created_at: datetime
+
+
 class TransactionDecisionOut(BaseModel):
     """Full explainable response returned right after a transaction is evaluated."""
     transaction: TransactionOut
     rule_evaluations: list[RuleEvaluationOut]
+    layer_evaluations: list[LayerEvaluationOut]

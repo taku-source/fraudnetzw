@@ -50,6 +50,26 @@ export async function fetchCurrentUser() {
   return data
 }
 
+export async function updateCurrentUser(payload) {
+  const { data } = await api.patch('/api/auth/me', payload)
+  return data
+}
+
+export async function updateCurrentPassword(payload) {
+  const { data } = await api.patch('/api/auth/me/password', payload)
+  return data
+}
+
+export async function listUsers() {
+  const { data } = await api.get('/api/auth/users')
+  return data
+}
+
+export async function updateUserStatus(userId, payload) {
+  const { data } = await api.patch(`/api/auth/users/${userId}/status`, payload)
+  return data
+}
+
 // ---- Customers ----
 export async function listCustomers() {
   const { data } = await api.get('/api/customers')
@@ -74,6 +94,42 @@ export async function getTransaction(id) {
 
 export async function createTransaction(payload) {
   const { data } = await api.post('/api/transactions', payload)
+  return data
+}
+
+export async function importTransactionsCsv(formData) {
+  const { data } = await api.post('/api/transactions/import-csv', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+  return data
+}
+
+export async function exportTransactionsCsv(params = {}) {
+  const response = await api.get('/api/transactions/export', {
+    params,
+    responseType: 'blob',
+  })
+  return response.data
+}
+
+// ---- Analysis / Graph ----
+export async function getGraphSummary(params = {}) {
+  const { data } = await api.get('/api/analysis/graph', { params })
+  return data
+}
+
+export async function getGraphStats(params = {}) {
+  const { data } = await api.get('/api/analysis/graph/stats', { params })
+  return data
+}
+
+export async function getNodeTransactions(nodeId, params = {}) {
+  const { data } = await api.get(`/api/analysis/node/${encodeURIComponent(nodeId)}/transactions`, { params })
+  return data
+}
+
+export async function getNodeCounterparties(nodeId, params = {}) {
+  const { data } = await api.get(`/api/analysis/node/${encodeURIComponent(nodeId)}/counterparties`, { params })
   return data
 }
 

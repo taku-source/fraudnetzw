@@ -7,6 +7,17 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     ENVIRONMENT: str = "development"
+    # ML model settings
+    ML_MODEL_PATH: str | None = None
+    ML_MODEL_ENABLED: bool = False
+
+    # Graph analysis
+    GRAPH_ANALYSIS_ENABLED: bool = False
+    # Scoring weights (sum not strictly enforced; normalized at runtime)
+    WEIGHT_RULE: float = 0.5
+    WEIGHT_ML: float = 0.3
+    WEIGHT_GRAPH: float = 0.2
+    WEIGHT_BEHAVIOUR: float = 0.0
 
     class Config:
         env_file = ".env"

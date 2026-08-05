@@ -1,7 +1,14 @@
-import { Link } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { ShieldCheck, ArrowRight, Sparkles } from 'lucide-react'
+import { useAuth } from '../lib/auth'
 
 export default function Home() {
+  const { user } = useAuth()
+
+  if (user) {
+    return <Navigate to="/dashboard" replace />
+  }
+
   return (
     <div className="flex min-h-screen items-center justify-center bg-base-bg px-4 py-12">
       <div className="w-full max-w-5xl rounded-2xl border border-base-border bg-base-surface p-8 shadow-xl shadow-black/10">

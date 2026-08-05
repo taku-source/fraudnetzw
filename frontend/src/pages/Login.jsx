@@ -13,7 +13,7 @@ export default function Login() {
     e.preventDefault()
     try {
       await login(email, password)
-      navigate('/', { replace: true })
+      navigate('/dashboard', { replace: true })
     } catch {
       // error surfaced via auth context
     }

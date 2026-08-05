@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import Base, engine
 from app import models  # noqa: F401  (import so all tables register on Base.metadata)
-from app.api.routes import auth, transactions, rules, customers
+from app.api.routes import auth, transactions, rules, customers, analysis
 
 app = FastAPI(
     title="FraudNetZW API",
@@ -23,6 +23,7 @@ app.include_router(auth.router)
 app.include_router(customers.router)
 app.include_router(transactions.router)
 app.include_router(rules.router)
+app.include_router(analysis.router)
 
 
 @app.on_event("startup")

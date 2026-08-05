@@ -24,7 +24,7 @@ try:
             email="admin@fraudnetzw.co.zw",
             phone_number="+263771234567",
             department="IT / Fraud Operations",
-            hashed_password=hash_password("ChangeMe123!"),
+            hashed_password=hash_password("drowssap"),
             role=UserRole.ADMINISTRATOR,
         )
         db.add(admin)

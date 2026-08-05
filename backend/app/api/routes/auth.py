@@ -4,11 +4,25 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.schemas.auth import Token
-from app.schemas.user import SystemUserCreate, SystemUserOut
-from app.services.auth_service import authenticate_user, create_system_user, get_user_by_email
-from app.core.security import create_access_token
+from app.schemas.user import (
+    SystemUserCreate,
+    SystemUserOut,
+    SystemUserUpdate,
+    PasswordUpdate,
+    SystemUserStatusUpdate,
+)
+from app.services.auth_service import (
+    authenticate_user,
+    create_system_user,
+    get_user_by_email,
+    update_system_user,
+    change_user_password,
+    list_system_users,
+)
+from app.core.security import create_access_token, verify_password
 from app.core.deps import require_role
-from app.models.enums import UserRole
+from app.models.user import SystemUser
+from app.models.enums import UserRole, AccountStatus
 
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
@@ -46,3 +60,64 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
 @router.get("/me", response_model=SystemUserOut)
 def read_current_user(current_user=Depends(require_role(UserRole.ADMINISTRATOR, UserRole.FRAUD_ANALYST))):
     return current_user
+
+
+@router.patch("/me", response_model=SystemUserOut)
+def update_current_user(
+    payload: SystemUserUpdate,
+    current_user=Depends(require_role(UserRole.ADMINISTRATOR, UserRole.FRAUD_ANALYST)),
+    db: Session = Depends(get_db),
+):
+    if payload.email and payload.email != current_user.email:
+        if get_user_by_email(db, payload.email):
+            raise HTTPException(status_code=400, detail="Email already registered")
+    user = update_system_user(
+        db,
+        current_user,
+        full_name=payload.full_name,
+        email=payload.email,
+        phone_number=payload.phone_number,
+        department=payload.department,
+    )
+    return user
+
+
+@router.patch("/me/password", response_model=SystemUserOut)
+def update_current_password(
+    payload: PasswordUpdate,
+    current_user=Depends(require_role(UserRole.ADMINISTRATOR, UserRole.FRAUD_ANALYST)),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(payload.current_password, current_user.hashed_password):
+        raise HTTPException(status_code=400, detail="Current password is incorrect")
+    user = change_user_password(db, current_user, payload.new_password)
+    return user
+
+
+@router.get("/users", response_model=list[SystemUserOut])
+def list_users(
+    current_user=Depends(require_role(UserRole.ADMINISTRATOR)),
+    db: Session = Depends(get_db),
+):
+    return list_system_users(db)
+
+
+@router.patch("/users/{user_id}/status", response_model=SystemUserOut)
+def update_user_status(
+    user_id: str,
+    payload: SystemUserStatusUpdate,
+    current_user=Depends(require_role(UserRole.ADMINISTRATOR)),
+    db: Session = Depends(get_db),
+):
+    user = db.query(SystemUser).filter(SystemUser.system_user_id == user_id).first()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    if user.role != UserRole.FRAUD_ANALYST:
+        raise HTTPException(status_code=403, detail="Only analyst accounts can be managed here")
+    if payload.account_status not in (AccountStatus.ACTIVE, AccountStatus.SUSPENDED, AccountStatus.DISABLED):
+        raise HTTPException(status_code=400, detail="Invalid account status")
+    user.account_status = payload.account_status
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user

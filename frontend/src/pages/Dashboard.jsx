@@ -28,21 +28,32 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
 
+  const refreshTransactions = async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const data = await listTransactions({ limit: 200 })
+      setTransactions(data)
+    } catch {
+      setError('Could not load transactions from the API.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
   useEffect(() => {
     let cancelled = false
-    setLoading(true)
-    listTransactions({ limit: 200 })
-      .then((data) => {
-        if (!cancelled) setTransactions(data)
-      })
-      .catch(() => {
-        if (!cancelled) setError('Could not load transactions from the API.')
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false)
-      })
+    const doRefresh = async () => {
+      if (cancelled) return
+      await refreshTransactions()
+    }
+
+    doRefresh()
+    const interval = setInterval(doRefresh, 1000)
+
     return () => {
       cancelled = true
+      clearInterval(interval)
     }
   }, [])
 

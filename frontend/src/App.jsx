@@ -7,6 +7,8 @@ import Signup from './pages/Signup'
 import Dashboard from './pages/Dashboard'
 import Transactions from './pages/Transactions'
 import Rules from './pages/Rules'
+import Graph from './pages/Graph'
+import Account from './pages/Account'
 
 export default function App() {
   return (
@@ -37,6 +39,22 @@ export default function App() {
             element={
               <ProtectedRoute adminOnly>
                 <Rules />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/graph"
+            element={
+              <ProtectedRoute>
+                <Graph />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/account"
+            element={
+              <ProtectedRoute>
+                <Account />
               </ProtectedRoute>
             }
           />

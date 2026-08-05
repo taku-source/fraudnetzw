@@ -1,9 +1,17 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Search, X, CheckCircle2, XCircle } from 'lucide-react'
+import { useEffect, useMemo, useState, useCallback } from 'react'
+import { Search, X, CheckCircle2, XCircle, Upload, Download, Plus, RefreshCcw } from 'lucide-react'
 import Layout from '../components/Layout'
 import RiskRing from '../components/RiskRing'
 import StatusPill from '../components/StatusPill'
-import { listTransactions, getTransaction } from '../lib/api'
+import {
+  listTransactions,
+  getTransaction,
+  createTransaction,
+  listCustomers,
+  createCustomer,
+  importTransactionsCsv,
+  exportTransactionsCsv,
+} from '../lib/api'
 
 const STATUS_FILTERS = [
   { value: '', label: 'All statuses' },
@@ -21,6 +29,21 @@ export default function Transactions() {
   const [selectedId, setSelectedId] = useState(null)
   const [selectedTx, setSelectedTx] = useState(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const [simulationOn, setSimulationOn] = useState(false)
+  const [simulationLog, setSimulationLog] = useState([])
+  const [customers, setCustomers] = useState([])
+  const [uploadLoading, setUploadLoading] = useState(false)
+  const [downloadLoading, setDownloadLoading] = useState(false)
+  const [manualTx, setManualTx] = useState({
+    sender_id: '',
+    receiver_id: '',
+    amount: '',
+    currency: 'USD',
+    ip_address: '',
+    location: '',
+  })
+  const [manualLoading, setManualLoading] = useState(false)
+  const [simInterval, setSimInterval] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -60,6 +83,22 @@ export default function Transactions() {
     }
   }, [selectedId])
 
+  useEffect(() => {
+    if (!simulationOn) return
+    let cancelled = false
+    let intervalId = setInterval(async () => {
+      if (cancelled) return
+      await generateSimulatedTransaction()
+      await refreshTransactions()
+    }, 3000)
+    setSimInterval(intervalId)
+    return () => {
+      cancelled = true
+      clearInterval(intervalId)
+      setSimInterval(null)
+    }
+  }, [simulationOn])
+
   const filtered = useMemo(() => {
     if (!search.trim()) return transactions
     const q = search.trim().toLowerCase()
@@ -70,6 +109,149 @@ export default function Transactions() {
         t.receiver_id.toLowerCase().includes(q)
     )
   }, [transactions, search])
+
+  async function refreshTransactions() {
+    try {
+      const data = await listTransactions({ limit: 200, status: statusFilter || undefined })
+      setTransactions(data)
+    } catch {
+      setError('Could not load transactions from the API.')
+    }
+  }
+
+  async function submitManualTransaction(e) {
+    e.preventDefault()
+    setManualLoading(true)
+    setError(null)
+
+    try {
+      await createTransaction({
+        sender_id: manualTx.sender_id,
+        receiver_id: manualTx.receiver_id,
+        amount: Number(manualTx.amount),
+        currency: manualTx.currency,
+        ip_address: manualTx.ip_address || undefined,
+        location: manualTx.location || undefined,
+      })
+      setManualTx({ sender_id: '', receiver_id: '', amount: '', currency: 'USD', ip_address: '', location: '' })
+      setSimulationLog((log) => [`${new Date().toLocaleTimeString()}: Manual transaction created`, ...log.slice(0, 19)])
+      await refreshTransactions()
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Could not create transaction.')
+    } finally {
+      setManualLoading(false)
+    }
+  }
+
+  async function importCsv(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    setUploadLoading(true)
+    setError(null)
+
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      await importTransactionsCsv(formData)
+      setSimulationLog((log) => [`${new Date().toLocaleTimeString()}: CSV imported`, ...log.slice(0, 19)])
+      await refreshTransactions()
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Could not import CSV.')
+    } finally {
+      setUploadLoading(false)
+      event.target.value = ''
+    }
+  }
+
+  const exportCsv = useCallback(async () => {
+    setDownloadLoading(true)
+    setError(null)
+
+    try {
+      const blob = await exportTransactionsCsv({ status: statusFilter || undefined })
+      const url = window.URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'transactions.csv'
+      document.body.appendChild(link)
+      link.click()
+      link.remove()
+      window.URL.revokeObjectURL(url)
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Could not export CSV.')
+    } finally {
+      setDownloadLoading(false)
+    }
+  }, [statusFilter])
+
+  async function ensureCustomers() {
+    if (customers.length >= 4) return
+    try {
+      const existing = await listCustomers()
+      if (existing.length >= 4) {
+        setCustomers(existing)
+        return
+      }
+      const generated = []
+      for (let i = existing.length; i < 4; i += 1) {
+        const payload = {
+          full_name: `Customer ${i + 1}`,
+          phone_number: `+2637${Math.floor(100000000 + Math.random() * 900000000)}`,
+          email: `customer${i + 1}@fraudnetzw.co.zw`,
+        }
+        const created = await createCustomer(payload)
+        generated.push(created)
+      }
+      setCustomers([...existing, ...generated])
+    } catch {
+      setError('Could not load or create customers for simulation.')
+    }
+  }
+
+  function randomAmount() {
+    return Math.round((Math.random() * 9500 + 100) * 100) / 100
+  }
+
+  function randomLocation() {
+    const locations = ['Harare, ZW', 'Bulawayo, ZW', 'Mutare, ZW', 'Gweru, ZW', 'Masvingo, ZW']
+    return locations[Math.floor(Math.random() * locations.length)]
+  }
+
+  async function generateSimulatedTransaction() {
+    if (customers.length < 2) {
+      await ensureCustomers()
+      return
+    }
+    const sender = customers[Math.floor(Math.random() * customers.length)]
+    let receiver = customers[Math.floor(Math.random() * customers.length)]
+    while (receiver.user_id === sender.user_id) {
+      receiver = customers[Math.floor(Math.random() * customers.length)]
+    }
+    const payload = {
+      sender_id: sender.user_id,
+      receiver_id: receiver.user_id,
+      amount: randomAmount(),
+      currency: 'USD',
+      ip_address: `41.${Math.floor(100 + Math.random() * 155)}.${Math.floor(0 + Math.random() * 255)}.${Math.floor(0 + Math.random() * 255)}`,
+      location: randomLocation(),
+    }
+    try {
+      await createTransaction(payload)
+      setSimulationLog((log) => [
+        `${new Date().toLocaleTimeString()}: ${sender.full_name} → ${receiver.full_name} ${payload.currency} ${payload.amount.toFixed(2)}`,
+        ...log.slice(0, 19),
+      ])
+    } catch {
+      setSimulationLog((log) => [`${new Date().toLocaleTimeString()}: Simulation failed`, ...log.slice(0, 19)])
+    }
+  }
+
+  async function toggleSimulation() {
+    if (!simulationOn) {
+      await ensureCustomers()
+    }
+    setSimulationOn(!simulationOn)
+  }
 
   return (
     <Layout
@@ -97,6 +279,169 @@ export default function Transactions() {
             </option>
           ))}
         </select>
+      </div>
+
+      <div className="mb-6 rounded-xl border border-base-border bg-base-surface p-4">
+        <div className="grid gap-4 lg:grid-cols-[1.25fr_0.75fr]">
+          <div className="rounded-xl border border-base-border bg-base-bg p-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h2 className="text-sm font-semibold text-text-primary">Manual transaction entry</h2>
+                <p className="mt-1 text-xs text-text-secondary">
+                  Submit a transaction directly and see it scored immediately.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setManualTx({ sender_id: '', receiver_id: '', amount: '', currency: 'USD', ip_address: '', location: '' })}
+                className="inline-flex items-center gap-2 rounded-lg border border-base-border bg-base-surface px-3 py-2 text-xs font-medium text-text-primary transition hover:bg-base-raised"
+              >
+                <RefreshCcw size={14} /> Reset
+              </button>
+            </div>
+
+            <form onSubmit={submitManualTransaction} className="mt-4 grid gap-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-xs font-medium text-text-secondary">
+                  Sender ID
+                  <input
+                    required
+                    value={manualTx.sender_id}
+                    onChange={(e) => setManualTx((prev) => ({ ...prev, sender_id: e.target.value }))}
+                    className="mt-1 w-full rounded-md border border-base-border bg-base-surface px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="block text-xs font-medium text-text-secondary">
+                  Receiver ID
+                  <input
+                    required
+                    value={manualTx.receiver_id}
+                    onChange={(e) => setManualTx((prev) => ({ ...prev, receiver_id: e.target.value }))}
+                    className="mt-1 w-full rounded-md border border-base-border bg-base-surface px-3 py-2 text-sm"
+                  />
+                </label>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="block text-xs font-medium text-text-secondary">
+                  Amount
+                  <input
+                    required
+                    type="number"
+                    step="0.01"
+                    min="0"
+                    value={manualTx.amount}
+                    onChange={(e) => setManualTx((prev) => ({ ...prev, amount: e.target.value }))}
+                    className="mt-1 w-full rounded-md border border-base-border bg-base-surface px-3 py-2 text-sm"
+                  />
+                </label>
+                <label className="block text-xs font-medium text-text-secondary">
+                  Currency
+                  <select
+                    value={manualTx.currency}
+                    onChange={(e) => setManualTx((prev) => ({ ...prev, currency: e.target.value }))}
+                    className="mt-1 w-full rounded-md border border-base-border bg-base-surface px-3 py-2 text-sm"
+                  >
+                    <option value="USD">USD</option>
+                    <option value="ZWL">ZWL</option>
+                    <option value="EUR">EUR</option>
+                  </select>
+                </label>
+                <label className="block text-xs font-medium text-text-secondary">
+                  IP address
+                  <input
+                    value={manualTx.ip_address}
+                    onChange={(e) => setManualTx((prev) => ({ ...prev, ip_address: e.target.value }))}
+                    className="mt-1 w-full rounded-md border border-base-border bg-base-surface px-3 py-2 text-sm"
+                  />
+                </label>
+              </div>
+              <label className="block text-xs font-medium text-text-secondary">
+                Location
+                <input
+                  value={manualTx.location}
+                  onChange={(e) => setManualTx((prev) => ({ ...prev, location: e.target.value }))}
+                  className="mt-1 w-full rounded-md border border-base-border bg-base-surface px-3 py-2 text-sm"
+                />
+              </label>
+              <button
+                type="submit"
+                disabled={manualLoading}
+                className="inline-flex items-center justify-center gap-2 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white transition hover:bg-accent-hover disabled:opacity-60"
+              >
+                <Plus size={14} />
+                {manualLoading ? 'Submitting…' : 'Submit transaction'}
+              </button>
+            </form>
+          </div>
+
+          <div className="rounded-xl border border-base-border bg-base-bg p-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h2 className="text-sm font-semibold text-text-primary">CSV import / export</h2>
+                <p className="mt-1 text-xs text-text-secondary">
+                  Upload transactions from CSV or download the current list.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={exportCsv}
+                  disabled={downloadLoading}
+                  className="inline-flex items-center gap-2 rounded-lg bg-base-surface px-3 py-2 text-xs font-medium text-text-primary transition hover:bg-base-raised disabled:opacity-60"
+                >
+                  <Download size={14} />
+                  {downloadLoading ? 'Exporting…' : 'Export CSV'}
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <label className="flex cursor-pointer items-center justify-center rounded-lg border border-dashed border-base-border bg-base-surface px-4 py-8 text-center text-sm text-text-secondary transition hover:border-accent hover:text-text-primary">
+                <Upload size={18} className="mr-2" />
+                <span>{uploadLoading ? 'Uploading…' : 'Upload transaction CSV'}</span>
+                <input type="file" accept=".csv" onChange={importCsv} className="hidden" />
+              </label>
+
+              <div className="mt-4 rounded-md border border-base-border bg-base-bg p-3 text-xs text-text-secondary">
+                CSV columns: <code>sender_id, receiver_id, amount, currency, device_id, ip_address, location</code>
+              </div>
+            </div>
+          </div>
+        </div>
+
+          <div className="mt-4 grid gap-3 sm:grid-cols-3">
+            <div className="rounded-lg border border-base-border bg-base-bg p-3 text-sm text-text-primary">
+              <div className="text-xs uppercase tracking-wide text-text-muted">Customers available</div>
+              <div className="mt-2 text-lg font-semibold">{customers.length}</div>
+            </div>
+            <div className="rounded-lg border border-base-border bg-base-bg p-3 text-sm text-text-primary">
+              <div className="text-xs uppercase tracking-wide text-text-muted">Simulation status</div>
+              <div className="mt-3 flex flex-col gap-3">
+                <div className="text-lg font-semibold text-text-primary">
+                  {simulationOn ? 'Running' : 'Stopped'}
+                </div>
+                <button
+                  type="button"
+                  onClick={toggleSimulation}
+                  className={`rounded-lg px-4 py-2 text-sm font-medium text-white transition ${simulationOn ? 'bg-risk-critical hover:bg-risk-critical/90' : 'bg-accent hover:bg-accent-hover'}`}
+                >
+                  {simulationOn ? 'Stop simulation' : 'Start simulation'}
+                </button>
+              </div>
+            <div className="text-xs uppercase tracking-wide text-text-muted">Simulation log</div>
+            <div className="mt-2 h-20 overflow-y-auto text-xs text-text-secondary">
+              {simulationLog.length === 0 ? (
+                <div>No simulated transactions yet.</div>
+              ) : (
+                simulationLog.map((entry, index) => (
+                  <div key={index} className="mb-1">
+                    {entry}
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
       </div>
 
       {error && (
