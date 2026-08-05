@@ -82,6 +82,8 @@ npm start
 - JWT-based authentication and role-based access control.
 - Profile and account management.
 - Transaction ingestion and rule-based scoring.
+- Multi-layer scoring with rule, behaviour, ML, and optional graph scores.
+- Aggregated `final_score` used by the Module 8 Decision Engine to determine transaction status.
 - Admin controls for rule management and analyst access.
 - A React dashboard with transaction and graph views.
 
@@ -89,4 +91,7 @@ npm start
 
 - This repo includes local dev artifacts such as `backend/dev.db`, `backend/venv/`, and `frontend/node_modules/` in `.gitignore`.
 - For production, replace the SQLite dev database with a managed database and secure the `SECRET_KEY`.
+- The backend now supports configurable Module 8 thresholds in `backend/app/config.py`:
+  - `FINAL_BLOCK_THRESHOLD`
+  - `FINAL_REVIEW_THRESHOLD`
 - Change the seeded admin password immediately after deployment.
