@@ -87,6 +87,15 @@ npm start
 - Admin controls for rule management and analyst access.
 - A React dashboard with transaction and graph views.
 
+## Decision Engine
+
+This project now includes a Module 8 Decision Engine workflow in the backend:
+
+- Each transaction is scored across four layers: rule, behaviour, ML, and graph.
+- Scores are combined into a single weighted `final_score`.
+- `final_score` is used to decide whether a transaction is `APPROVED`, `UNDER_REVIEW`, or `BLOCKED`.
+- Hard-block rules still override the aggregated score and force a block.
+
 ## Notes
 
 - This repo includes local dev artifacts such as `backend/dev.db`, `backend/venv/`, and `frontend/node_modules/` in `.gitignore`.
