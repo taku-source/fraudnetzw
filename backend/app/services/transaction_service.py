@@ -13,20 +13,18 @@ from app.models.layer_evaluation import LayerEvaluation
 from app.config import settings
 
 
-# Simple threshold config for Layer 1 only (later layers will feed the
-# Decision Engine in MODULE 8, which combines rule/behaviour/ml/graph scores).
-BLOCK_THRESHOLD = 80
-REVIEW_THRESHOLD = 40
+# Decision Engine uses the final weighted score from all fraud layers.
+BLOCK_THRESHOLD = float(settings.FINAL_BLOCK_THRESHOLD)
+REVIEW_THRESHOLD = float(settings.FINAL_REVIEW_THRESHOLD)
 
 
 def process_new_transaction(db: Session, tx_in: Transaction) -> tuple[Transaction, list]:
     """
-    Persists the transaction, runs Layer 1 (rule engine), sets a preliminary
-    status/score, logs rule evaluations, and raises an alert if warranted.
+    Persists the transaction, runs Layer 1 (rule engine), sets scores for all
+    layers, computes the final weighted risk score, and makes a decision.
 
-    NOTE: final_score here reflects rule_score only, since Layers 2-4
-    (behaviour, ML, graph) aren't implemented in this backend-core slice.
-    The Decision Engine (Module 8) will later combine all four scores.
+    NOTE: the final transaction decision now uses the aggregated `final_score`
+    from rule, behaviour, ML and graph layers, while still honoring hard-blocks.
     """
     tx_in.timestamp = tx_in.timestamp or datetime.utcnow()
     db.add(tx_in)
@@ -71,15 +69,21 @@ def process_new_transaction(db: Session, tx_in: Transaction) -> tuple[Transactio
     if result.hard_block:
         tx_in.status = TransactionStatus.BLOCKED
         tx_in.decision_reason = result.hard_block_reason
-    elif result.rule_score >= BLOCK_THRESHOLD:
+    elif tx_in.final_score >= BLOCK_THRESHOLD:
         tx_in.status = TransactionStatus.BLOCKED
-        tx_in.decision_reason = f"Rule score {result.rule_score} >= block threshold {BLOCK_THRESHOLD}"
-    elif result.rule_score >= REVIEW_THRESHOLD:
+        tx_in.decision_reason = (
+            f"Final score {tx_in.final_score} >= block threshold {BLOCK_THRESHOLD}"
+        )
+    elif tx_in.final_score >= REVIEW_THRESHOLD:
         tx_in.status = TransactionStatus.UNDER_REVIEW
-        tx_in.decision_reason = f"Rule score {result.rule_score} >= review threshold {REVIEW_THRESHOLD}"
+        tx_in.decision_reason = (
+            f"Final score {tx_in.final_score} >= review threshold {REVIEW_THRESHOLD}"
+        )
     else:
         tx_in.status = TransactionStatus.APPROVED
-        tx_in.decision_reason = "No significant risk indicators detected"
+        tx_in.decision_reason = (
+            f"Final score {tx_in.final_score} below review threshold {REVIEW_THRESHOLD}"
+        )
 
     for evaluation in result.evaluations:
         db.add(evaluation)

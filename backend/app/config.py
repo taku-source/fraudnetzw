@@ -19,6 +19,10 @@ class Settings(BaseSettings):
     WEIGHT_GRAPH: float = 0.2
     WEIGHT_BEHAVIOUR: float = 0.0
 
+    # Decision Engine thresholds based on the final weighted score
+    FINAL_BLOCK_THRESHOLD: float = 80.0
+    FINAL_REVIEW_THRESHOLD: float = 40.0
+
     class Config:
         env_file = ".env"
 
