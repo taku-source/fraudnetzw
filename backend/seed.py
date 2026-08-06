@@ -3,7 +3,7 @@ Bootstraps the database: creates all tables, one initial Administrator
 account, and a starter set of example fraud rules covering every
 MODULE 4 rule category from the spec.
 
-Run once after setting up your .env / PostgreSQL instance:
+Run once after setting up your .env:
     python seed.py
 """
 from app.database import Base, engine, SessionLocal
@@ -24,7 +24,7 @@ try:
             email="admin@fraudnetzw.co.zw",
             phone_number="+263771234567",
             department="IT / Fraud Operations",
-            hashed_password=hash_password("drowssap"),
+            hashed_password=hash_password("ChangeMe123!"),
             role=UserRole.ADMINISTRATOR,
         )
         db.add(admin)

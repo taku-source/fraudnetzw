@@ -46,39 +46,18 @@ Then open <http://localhost:5173> and log in with the seeded admin:
    pip install -r requirements.txt
    ```
 
-2. **Database (optional for local dev):**
-
-   The backend defaults to PostgreSQL. For local development you can skip
-   PostgreSQL entirely — the test suite runs against an in-memory SQLite
-   database automatically (see `tests/conftest.py`). No database setup is
-   required to run tests.
-
-   If you **do** want PostgreSQL locally, install via your package manager:
-
-   ```bash
-   # Ubuntu / Debian
-   sudo apt install postgresql postgresql-contrib
-   sudo service postgresql start
-   sudo -u postgres psql -c "CREATE USER fraudnet_user WITH PASSWORD 'fraudnet_pass';"
-   sudo -u postgres psql -c "CREATE DATABASE fraudnetzw OWNER fraudnet_user;"
-   ```
-
-3. **Environment variables:**
-
-   ```bash
-   cp .env.example .env
-   # Edit .env to adjust DATABASE_URL, SECRET_KEY, FRONTEND_URL as needed
-   ```
-
-4. **Seed the database:**
+2. **Seed the database (creates SQLite file `fraudnetzw.db`):**
 
    ```bash
    python seed.py
    ```
 
-   This creates the first admin user:
-   - Email: `admin@fraudnetzw.co.zw`
-   - Password: `ChangeMe123!`
+3. **Environment variables (optional):**
+
+   ```bash
+   cp .env.example .env
+   # Edit .env if you want to change FRONTEND_URL or SECRET_KEY
+   ```
 
 ### Frontend setup
 
@@ -90,6 +69,20 @@ npm run dev          # starts Vite dev server on :5173
 
 ---
 
+## Database
+
+The project uses **SQLite** by default — no external database server required.
+The database file `backend/fraudnetzw.db` is created automatically on first run.
+
+To use **PostgreSQL** instead (optional, for production):
+
+1. Install PostgreSQL locally
+2. Create a database and user
+3. Set `DATABASE_URL` in `.env`:
+   ```
+   DATABASE_URL=postgresql+psycopg2://fraudnet_user:fraudnet_pass@localhost:5432/fraudnetzw
+   ```
+
 ## Running tests
 
 ### Backend
@@ -100,7 +93,7 @@ python -m pytest backend/tests/ -v
 ```
 
 Tests use an in-memory SQLite database configured in `tests/conftest.py`.
-No PostgreSQL required.
+No external database required.
 
 ### Frontend
 
@@ -141,6 +134,5 @@ alembic upgrade head
 
 ## Notes
 
-- For production, replace the SQLite dev database with PostgreSQL and secure the `SECRET_KEY`.
+- For production, replace SQLite with PostgreSQL and secure the `SECRET_KEY`.
 - Change the seeded admin password immediately after deployment.
-- The `seed.py` password is `ChangeMe123!` — tests use this directly via conftest.
