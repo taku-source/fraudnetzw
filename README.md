@@ -9,27 +9,70 @@ FraudNetZW is a fraud detection platform with a FastAPI backend and a React/Vite
 - `package.json` — root helper for starting both backend and frontend together.
 - `.gitignore` — ignores generated build artifacts, virtual environments, and local database files.
 
-## Getting started
+## Quick start (one minute)
 
-### Backend
+```bash
+# Terminal 1 — Backend (API + Swagger docs on :8000)
+cd backend
+source venv/bin/activate
+uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
 
-1. Create a Python virtual environment inside `backend/`:
+# Terminal 2 — Frontend (dashboard on :5173)
+cd frontend
+npm run dev
+```
 
-   ```powershell
+Then open <http://localhost:5173> and log in with the seeded admin:
+
+| Field | Value |
+|---|---|
+| Email | `admin@fraudnetzw.co.zw` |
+| Password | `ChangeMe123!` |
+
+---
+
+## Prerequisites
+
+- **Python 3.14+**
+- **Node.js 20+**
+
+### Backend setup
+
+1. **Activate the venv and install deps:**
+
+   ```bash
    cd backend
-   python -m venv venv
-   .\venv\Scripts\activate
+   source venv/bin/activate
    pip install -r requirements.txt
    ```
 
-2. Configure environment variables:
+2. **Database (optional for local dev):**
 
-   - Copy `.env.example` to `.env`
-   - Update `DATABASE_URL`, `SECRET_KEY`, and other settings as needed.
+   The backend defaults to PostgreSQL. For local development you can skip
+   PostgreSQL entirely — the test suite runs against an in-memory SQLite
+   database automatically (see `tests/conftest.py`). No database setup is
+   required to run tests.
 
-3. Seed the database:
+   If you **do** want PostgreSQL locally, install via your package manager:
 
-   ```powershell
+   ```bash
+   # Ubuntu / Debian
+   sudo apt install postgresql postgresql-contrib
+   sudo service postgresql start
+   sudo -u postgres psql -c "CREATE USER fraudnet_user WITH PASSWORD 'fraudnet_pass';"
+   sudo -u postgres psql -c "CREATE DATABASE fraudnetzw OWNER fraudnet_user;"
+   ```
+
+3. **Environment variables:**
+
+   ```bash
+   cp .env.example .env
+   # Edit .env to adjust DATABASE_URL, SECRET_KEY, FRONTEND_URL as needed
+   ```
+
+4. **Seed the database:**
+
+   ```bash
    python seed.py
    ```
 
@@ -37,70 +80,67 @@ FraudNetZW is a fraud detection platform with a FastAPI backend and a React/Vite
    - Email: `admin@fraudnetzw.co.zw`
    - Password: `ChangeMe123!`
 
-4. Run the backend:
+### Frontend setup
 
-   ```powershell
-   uvicorn app.main:app --reload
-   ```
+```bash
+cd frontend
+npm install          # first time only
+npm run dev          # starts Vite dev server on :5173
+```
 
-5. API docs are available at:
+---
 
-   - `http://localhost:8000/docs`
+## Running tests
+
+### Backend
+
+```bash
+source backend/venv/bin/activate
+python -m pytest backend/tests/ -v
+```
+
+Tests use an in-memory SQLite database configured in `tests/conftest.py`.
+No PostgreSQL required.
 
 ### Frontend
 
-1. Install dependencies:
-
-   ```powershell
-   cd frontend
-   npm install
-   ```
-
-2. Start the frontend:
-
-   ```powershell
-   npm run dev -- --host 0.0.0.0
-   ```
-
-3. Open the UI in your browser:
-
-   - `http://localhost:5173`
-
-### Run both together from the repo root
-
-The root package includes a convenience script for running both backend and frontend.
-
-```powershell
-npm install
-npm start
+```bash
+cd frontend
+npm test
 ```
 
-> The backend command in `package.json` uses `backend\venv\Scripts\python.exe`, so ensure the backend venv is created before using `npm start`.
+---
 
-## What’s included
+## Features
 
-- JWT-based authentication and role-based access control.
-- Profile and account management.
-- Transaction ingestion and rule-based scoring.
-- Multi-layer scoring with rule, behaviour, ML, and optional graph scores.
-- Aggregated `final_score` used by the Module 8 Decision Engine to determine transaction status.
-- Admin controls for rule management and analyst access.
-- A React dashboard with transaction and graph views.
+| Module | Description |
+|---|---|
+| **Authentication** | JWT-based auth, role-based access control (admin / analyst) |
+| **Transactions** | Ingest via API or CSV import, multi-layer scoring (rule + behaviour + ML + graph), final score drives decision engine |
+| **Alerts** | Auto-generated from blocked/under-review transactions; full CRUD (list, get, create, update, close, delete) |
+| **Reports** | Daily/weekly/monthly reports with CSV and PDF export |
+| **ML Evaluation** | Train RandomForest model, evaluate with accuracy/precision/recall/F1/confusion matrix/ROC-AUC |
+| **User Management** | Admin can list, edit, suspend/disable, and delete analyst accounts |
+| **Dashboard** | Stat cards (transactions, blocked, under review, pending alerts, avg risk), volume trend, risk distribution chart |
+| **Security** | Structured request logging, rate limiting (200 req/60s per IP), CORS tied to `FRONTEND_URL` |
 
-## Decision Engine
+## API docs
 
-This project now includes a Module 8 Decision Engine workflow in the backend:
+Once the backend is running, interactive API docs are available at:
 
-- Each transaction is scored across four layers: rule, behaviour, ML, and graph.
-- Scores are combined into a single weighted `final_score`.
-- `final_score` is used to decide whether a transaction is `APPROVED`, `UNDER_REVIEW`, or `BLOCKED`.
-- Hard-block rules still override the aggregated score and force a block.
+- Swagger UI: `http://localhost:8000/docs`
+- ReDoc: `http://localhost:8000/redoc`
+
+## Alembic migrations
+
+```bash
+cd backend
+alembic revision --autogenerate -m "description"
+alembic upgrade head
+```
 
 ## Notes
 
-- This repo includes local dev artifacts such as `backend/dev.db`, `backend/venv/`, and `frontend/node_modules/` in `.gitignore`.
-- For production, replace the SQLite dev database with a managed database and secure the `SECRET_KEY`.
-- The backend now supports configurable Module 8 thresholds in `backend/app/config.py`:
-  - `FINAL_BLOCK_THRESHOLD`
-  - `FINAL_REVIEW_THRESHOLD`
+- For production, replace the SQLite dev database with PostgreSQL and secure the `SECRET_KEY`.
 - Change the seeded admin password immediately after deployment.
+- The `seed.py` password is `ChangeMe123!` — tests use this directly via conftest.
