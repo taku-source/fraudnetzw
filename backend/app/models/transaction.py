@@ -27,10 +27,10 @@ class Transaction(Base):
     behaviour_score = Column(Float, default=0.0)
     ml_score = Column(Float, default=0.0)
     graph_score = Column(Float, default=0.0)
-    final_score = Column(Float, default=0.0)
 
-    status = Column(Enum(TransactionStatus), nullable=False, default=TransactionStatus.UNDER_REVIEW)
+    status = Column(Enum(TransactionStatus), nullable=False, default=TransactionStatus.UNDER_REVIEW, index=True)
     decision_reason = Column(String(1000), nullable=True)
+    final_score = Column(Float, default=0.0, index=True)
 
     sender = relationship("Customer", foreign_keys=[sender_id])
     receiver = relationship("Customer", foreign_keys=[receiver_id])

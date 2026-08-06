@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.enums import TransactionStatus
 
@@ -10,7 +10,7 @@ from app.models.enums import TransactionStatus
 class TransactionCreate(BaseModel):
     sender_id: uuid.UUID
     receiver_id: uuid.UUID
-    amount: float
+    amount: float = Field(gt=0, description="Transaction amount must be greater than zero")
     currency: str = "USD"
     device_id: Optional[uuid.UUID] = None
     ip_address: Optional[str] = None

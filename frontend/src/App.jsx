@@ -9,6 +9,8 @@ import Transactions from './pages/Transactions'
 import Rules from './pages/Rules'
 import Graph from './pages/Graph'
 import Account from './pages/Account'
+import Alerts from './pages/Alerts'
+import Reports from './pages/Reports'
 
 export default function App() {
   return (
@@ -55,6 +57,22 @@ export default function App() {
             element={
               <ProtectedRoute>
                 <Account />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/alerts"
+            element={
+              <ProtectedRoute>
+                <Alerts />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/reports"
+            element={
+              <ProtectedRoute>
+                <Reports />
               </ProtectedRoute>
             }
           />

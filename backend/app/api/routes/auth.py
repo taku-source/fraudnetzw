@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.orm import Session
+import uuid
 
 from app.database import get_db
 from app.schemas.auth import Token
@@ -104,7 +105,7 @@ def list_users(
 
 @router.patch("/users/{user_id}/status", response_model=SystemUserOut)
 def update_user_status(
-    user_id: str,
+    user_id: uuid.UUID,
     payload: SystemUserStatusUpdate,
     current_user=Depends(require_role(UserRole.ADMINISTRATOR)),
     db: Session = Depends(get_db),
@@ -121,3 +122,44 @@ def update_user_status(
     db.commit()
     db.refresh(user)
     return user
+
+
+@router.patch("/users/{user_id}", response_model=SystemUserOut)
+def admin_update_user(
+    user_id: uuid.UUID,
+    payload: SystemUserUpdate,
+    current_user=Depends(require_role(UserRole.ADMINISTRATOR)),
+    db: Session = Depends(get_db),
+):
+    user = db.query(SystemUser).filter(SystemUser.system_user_id == user_id).first()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if payload.email and payload.email != user.email:
+        if get_user_by_email(db, payload.email):
+            raise HTTPException(status_code=400, detail="Email already registered")
+
+    updated = update_system_user(
+        db,
+        user,
+        full_name=payload.full_name,
+        email=payload.email,
+        phone_number=payload.phone_number,
+        department=payload.department,
+    )
+    return updated
+
+
+@router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+def admin_delete_user(
+    user_id: uuid.UUID,
+    current_user=Depends(require_role(UserRole.ADMINISTRATOR)),
+    db: Session = Depends(get_db),
+):
+    if current_user.system_user_id == user_id:
+        raise HTTPException(status_code=400, detail="You cannot delete your own account.")
+    user = db.query(SystemUser).filter(SystemUser.system_user_id == user_id).first()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+    db.delete(user)
+    db.commit()

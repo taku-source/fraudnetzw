@@ -7,6 +7,8 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     ENVIRONMENT: str = "development"
+    FRONTEND_URL: str | None = None
+
     # ML model settings
     ML_MODEL_PATH: str | None = None
     ML_MODEL_ENABLED: bool = False

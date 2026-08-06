@@ -1,6 +1,8 @@
 import csv
 import io
+import hashlib
 import uuid
+from datetime import datetime, timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile
@@ -19,6 +21,11 @@ router = APIRouter(prefix="/api/transactions", tags=["Transactions"])
 analyst_or_admin = require_role(UserRole.ADMINISTRATOR, UserRole.FRAUD_ANALYST)
 
 
+def _tx_dedupe_key(sender_id: uuid.UUID, receiver_id: uuid.UUID, amount: float, timestamp: datetime) -> str:
+    raw = f"{sender_id}|{receiver_id}|{amount:.2f}|{timestamp.isoformat()}"
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
 @router.post("", response_model=TransactionDecisionOut, status_code=201)
 def create_transaction(
     payload: TransactionCreate,
@@ -30,8 +37,19 @@ def create_transaction(
     returning the decision plus every rule evaluation for explainability.
     """
     tx = Transaction(**payload.model_dump())
+    tx.timestamp = tx.timestamp or datetime.utcnow()
+
+    existing = db.query(Transaction).filter(
+        Transaction.sender_id == tx.sender_id,
+        Transaction.receiver_id == tx.receiver_id,
+        Transaction.amount == tx.amount,
+        Transaction.timestamp >= tx.timestamp - timedelta(seconds=5),
+        Transaction.timestamp <= tx.timestamp + timedelta(seconds=5),
+    ).first()
+    if existing:
+        raise HTTPException(status_code=409, detail="Duplicate transaction detected.")
+
     tx, evaluations = process_new_transaction(db, tx)
-    # also return layer evaluations for explainability
     layers = db.query(LayerEvaluation).filter(LayerEvaluation.transaction_id == tx.transaction_id).all()
     return TransactionDecisionOut(transaction=tx, rule_evaluations=evaluations, layer_evaluations=layers)
 
@@ -43,6 +61,9 @@ def apply_transaction_filters(
     receiver_id: Optional[uuid.UUID] = None,
     min_amount: Optional[float] = None,
     max_amount: Optional[float] = None,
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+    risk_level: Optional[str] = None,
 ):
     if status_filter:
         query = query.filter(Transaction.status == status_filter)
@@ -54,6 +75,20 @@ def apply_transaction_filters(
         query = query.filter(Transaction.amount >= min_amount)
     if max_amount is not None:
         query = query.filter(Transaction.amount <= max_amount)
+    if date_from:
+        query = query.filter(Transaction.timestamp >= date_from)
+    if date_to:
+        query = query.filter(Transaction.timestamp <= date_to)
+    if risk_level:
+        risk_ranges = {
+            "low": (0, 25),
+            "medium": (26, 50),
+            "high": (51, 80),
+            "critical": (81, 100),
+        }
+        if risk_level in risk_ranges:
+            low, high = risk_ranges[risk_level]
+            query = query.filter(Transaction.final_score >= low, Transaction.final_score <= high)
     return query
 
 
@@ -64,6 +99,9 @@ def list_transactions(
     receiver_id: Optional[uuid.UUID] = None,
     min_amount: Optional[float] = None,
     max_amount: Optional[float] = None,
+    date_from: Optional[datetime] = Query(None),
+    date_to: Optional[datetime] = Query(None),
+    risk_level: Optional[str] = Query(None, pattern="^(low|medium|high|critical)$"),
     db: Session = Depends(get_db),
     _user=Depends(analyst_or_admin),
 ):
@@ -74,6 +112,9 @@ def list_transactions(
         receiver_id,
         min_amount,
         max_amount,
+        date_from,
+        date_to,
+        risk_level,
     )
     return query.order_by(Transaction.timestamp.desc()).all()
 
@@ -84,11 +125,31 @@ def import_transactions_csv(
     db: Session = Depends(get_db),
     _user=Depends(analyst_or_admin),
 ):
+    if not file.filename or not file.filename.lower().endswith(".csv"):
+        raise HTTPException(status_code=400, detail="Invalid file type. Please upload a CSV file.")
+
     try:
         content = file.file.read().decode('utf-8')
-        reader = csv.DictReader(io.StringIO(content))
     except Exception as exc:
         raise HTTPException(status_code=400, detail=f"Invalid CSV upload: {exc}")
+
+    if not content.strip():
+        raise HTTPException(status_code=400, detail="Empty CSV file is not allowed.")
+
+    try:
+        reader = csv.DictReader(io.StringIO(content))
+        fieldnames = reader.fieldnames or []
+        required_columns = {"sender_id", "receiver_id", "amount"}
+        missing = required_columns - set(fieldnames)
+        if missing:
+            raise HTTPException(
+                status_code=400,
+                detail=f"CSV is missing required columns: {', '.join(sorted(missing))}",
+            )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Invalid CSV format: {exc}")
 
     created_ids = []
     for row_number, row in enumerate(reader, start=1):
@@ -123,6 +184,9 @@ def export_transactions_csv(
     receiver_id: Optional[uuid.UUID] = None,
     min_amount: Optional[float] = None,
     max_amount: Optional[float] = None,
+    date_from: Optional[datetime] = Query(None),
+    date_to: Optional[datetime] = Query(None),
+    risk_level: Optional[str] = Query(None, pattern="^(low|medium|high|critical)$"),
     limit: int = Query(200, le=1000),
     offset: int = 0,
     db: Session = Depends(get_db),
@@ -135,6 +199,9 @@ def export_transactions_csv(
         receiver_id,
         min_amount,
         max_amount,
+        date_from,
+        date_to,
+        risk_level,
     )
     transactions = (
         query.order_by(Transaction.timestamp.desc()).offset(offset).limit(limit).all()

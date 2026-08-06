@@ -5,6 +5,7 @@ import {
   ShieldX,
   Gauge,
   AlertCircle,
+  Bell,
 } from 'lucide-react'
 import {
   ResponsiveContainer,
@@ -21,18 +22,24 @@ import Layout from '../components/Layout'
 import StatCard from '../components/StatCard'
 import StatusPill from '../components/StatusPill'
 import RiskRing from '../components/RiskRing'
-import { listTransactions } from '../lib/api'
+import { listTransactions, listPendingAlerts } from '../lib/api'
 
 export default function Dashboard() {
   const [transactions, setTransactions] = useState([])
+  const [alerts, setAlerts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
 
   const refreshTransactions = async () => {
     setLoading(true)
     setError(null)
     try {
-      const data = await listTransactions({ limit: 200 })
+      const params = { limit: 200 }
+      if (dateFrom) params.date_from = dateFrom
+      if (dateTo) params.date_to = dateTo
+      const data = await listTransactions(params)
       setTransactions(data)
     } catch {
       setError('Could not load transactions from the API.')
@@ -41,21 +48,31 @@ export default function Dashboard() {
     }
   }
 
+  const refreshAlerts = async () => {
+    try {
+      const data = await listPendingAlerts()
+      setAlerts(data)
+    } catch {
+      // non-critical
+    }
+  }
+
   useEffect(() => {
     let cancelled = false
     const doRefresh = async () => {
       if (cancelled) return
       await refreshTransactions()
+      await refreshAlerts()
     }
 
     doRefresh()
-    const interval = setInterval(doRefresh, 1000)
+    const interval = setInterval(doRefresh, 5000)
 
     return () => {
       cancelled = true
       clearInterval(interval)
     }
-  }, [])
+  }, [dateFrom, dateTo])
 
   const stats = useMemo(() => {
     const total = transactions.length
@@ -64,10 +81,9 @@ export default function Dashboard() {
     const avgScore = total
       ? (transactions.reduce((sum, t) => sum + (t.final_score || 0), 0) / total).toFixed(1)
       : '0.0'
-    return { total, blocked, underReview, avgScore }
-  }, [transactions])
+    return { total, blocked, underReview, avgScore, pendingAlerts: alerts.length }
+  }, [transactions, alerts])
 
-  // Bucket transactions by risk band for the distribution chart.
   const riskDistribution = useMemo(() => {
     const buckets = { 'Low\n0–25': 0, 'Medium\n26–50': 0, 'High\n51–80': 0, 'Critical\n81–100': 0 }
     transactions.forEach((t) => {
@@ -80,7 +96,6 @@ export default function Dashboard() {
     return Object.entries(buckets).map(([name, count]) => ({ name, count }))
   }, [transactions])
 
-  // Volume over time (grouped by day) — a simple trend view.
   const volumeTrend = useMemo(() => {
     const byDay = {}
     transactions.forEach((t) => {
@@ -92,10 +107,12 @@ export default function Dashboard() {
       .map(([date, count]) => ({ date: date.slice(5), count }))
   }, [transactions])
 
-  const recentAlerts = transactions
-    .filter((t) => t.status !== 'approved')
-    .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
-    .slice(0, 6)
+  const recentFlagged = useMemo(() => {
+    return transactions
+      .filter((t) => t.status !== 'approved')
+      .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp))
+      .slice(0, 6)
+  }, [transactions])
 
   return (
     <Layout
@@ -109,7 +126,34 @@ export default function Dashboard() {
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mb-4 flex flex-wrap items-center gap-3">
+        <div className="flex items-center gap-2">
+          <label className="text-xs font-medium text-text-secondary">From</label>
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+            className="rounded-md border border-base-border bg-base-surface px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <label className="text-xs font-medium text-text-secondary">To</label>
+          <input
+            type="date"
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+            className="rounded-md border border-base-border bg-base-surface px-3 py-2 text-sm text-text-primary focus:border-accent focus:outline-none"
+          />
+        </div>
+        <button
+          onClick={refreshTransactions}
+          className="inline-flex items-center gap-2 rounded-md border border-base-border bg-base-surface px-3 py-2 text-xs font-medium text-text-primary transition hover:bg-base-raised"
+        >
+          Apply filter
+        </button>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
         <StatCard
           label="Transactions monitored"
           value={loading ? '—' : stats.total}
@@ -126,6 +170,12 @@ export default function Dashboard() {
           value={loading ? '—' : stats.blocked}
           icon={ShieldX}
           tone="critical"
+        />
+        <StatCard
+          label="Pending alerts"
+          value={loading ? '—' : stats.pendingAlerts}
+          icon={Bell}
+          tone={stats.pendingAlerts > 0 ? 'critical' : 'default'}
         />
         <StatCard
           label="Average risk score"
@@ -218,13 +268,13 @@ export default function Dashboard() {
         </div>
         {loading ? (
           <div className="px-5 py-8 text-center text-sm text-text-muted">Loading…</div>
-        ) : recentAlerts.length === 0 ? (
+        ) : recentFlagged.length === 0 ? (
           <div className="px-5 py-8 text-center text-sm text-text-muted">
             Nothing flagged. All monitored transactions are clean.
           </div>
         ) : (
           <div className="divide-y divide-base-border">
-            {recentAlerts.map((t) => (
+            {recentFlagged.map((t) => (
               <div key={t.transaction_id} className="flex items-center gap-4 px-5 py-3">
                 <RiskRing score={t.final_score} size={40} strokeWidth={4} showLabel={false} />
                 <div className="min-w-0 flex-1">

@@ -70,6 +70,15 @@ export async function updateUserStatus(userId, payload) {
   return data
 }
 
+export async function updateUser(userId, payload) {
+  const { data } = await api.patch(`/api/auth/users/${userId}`, payload)
+  return data
+}
+
+export async function deleteUser(userId) {
+  await api.delete(`/api/auth/users/${userId}`)
+}
+
 // ---- Customers ----
 export async function listCustomers() {
   const { data } = await api.get('/api/customers')
@@ -151,4 +160,66 @@ export async function updateRule(id, payload) {
 
 export async function disableRule(id) {
   await api.delete(`/api/rules/${id}`)
+}
+
+// ---- Alerts ----
+export async function listAlerts(params = {}) {
+  const { data } = await api.get('/api/alerts', { params })
+  return data
+}
+
+export async function listPendingAlerts() {
+  const { data } = await api.get('/api/alerts/pending')
+  return data
+}
+
+export async function getAlert(id) {
+  const { data } = await api.get(`/api/alerts/${id}`)
+  return data
+}
+
+export async function createAlert(payload) {
+  const { data } = await api.post('/api/alerts', payload)
+  return data
+}
+
+export async function updateAlert(id, payload) {
+  const { data } = await api.patch(`/api/alerts/${id}`, payload)
+  return data
+}
+
+export async function deleteAlert(id) {
+  await api.delete(`/api/alerts/${id}`)
+}
+
+// ---- Reports ----
+export async function getDailyReport(dateStr) {
+  const { data } = await api.get('/api/reports/daily', { params: { report_date: dateStr } })
+  return data
+}
+
+export async function getWeeklyReport(weekStart) {
+  const { data } = await api.get('/api/reports/weekly', { params: { week_start: weekStart } })
+  return data
+}
+
+export async function getMonthlyReport(month) {
+  const { data } = await api.get('/api/reports/monthly', { params: { month } })
+  return data
+}
+
+// ---- ML ----
+export async function trainModel(payload) {
+  const { data } = await api.post('/api/ml/train', payload)
+  return data
+}
+
+export async function evaluateModel(modelPath) {
+  const { data } = await api.get('/api/ml/evaluate', { params: { model_path: modelPath } })
+  return data
+}
+
+export async function getModelStatus() {
+  const { data } = await api.get('/api/ml/status')
+  return data
 }
