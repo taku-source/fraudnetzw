@@ -90,6 +90,13 @@ export async function createCustomer(payload) {
   return data
 }
 
+export async function importCustomersCsv(formData) {
+  const { data } = await api.post('/api/customers/import-csv', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
+  return data
+}
+
 // ---- Transactions ----
 export async function listTransactions(params = {}) {
   const { data } = await api.get('/api/transactions', { params })
@@ -105,6 +112,12 @@ export async function createTransaction(payload) {
   const { data } = await api.post('/api/transactions', payload)
   return data
 }
+
+export async function simulateFraud() {
+  const { data } = await api.post('/api/transactions/simulate-fraud')
+  return data
+}
+
 
 export async function importTransactionsCsv(formData) {
   const { data } = await api.post('/api/transactions/import-csv', formData, {

@@ -1,18 +1,18 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ShieldCheck, AlertCircle } from 'lucide-react'
+import { ShieldCheck, AlertCircle, Lock } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 
 export default function Login() {
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
+  const [form, setForm] = useState({ email: '', password: '' })
+  const [showPassword, setShowPassword] = useState(false)
   const { login, loading, error } = useAuth()
   const navigate = useNavigate()
 
   async function handleSubmit(e) {
     e.preventDefault()
     try {
-      await login(email, password)
+      await login(form.email, form.password)
       navigate('/dashboard', { replace: true })
     } catch {
       // error surfaced via auth context
@@ -42,8 +42,8 @@ export default function Login() {
               id="email"
               type="email"
               required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
               placeholder="analyst@fraudnetzw.co.zw"
               className="w-full rounded-md border border-base-border bg-base-bg px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
             />
@@ -52,23 +52,38 @@ export default function Login() {
             <label htmlFor="password" className="mb-1.5 block text-xs font-medium text-text-secondary">
               Password
             </label>
-            <input
-              id="password"
-              type="password"
-              required
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
-              className="w-full rounded-md border border-base-border bg-base-bg px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
-            />
+              <div className="relative">
+                <input
+                  id="password"
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  value={form.password}
+                  onChange={(e) => setForm({ ...form, password: e.target.value })}
+                  placeholder="••••••••"
+                  className="w-full rounded-md border border-base-border bg-base-bg px-3 py-2 text-sm text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none"
+                />
+                <button type="button" onClick={() => setShowPassword(s => !s)} className="absolute right-2 top-1/2 -translate-y-1/2 text-sm text-text-muted">
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
           </div>
 
-          {error && (
-            <div className="mb-4 flex items-start gap-2 rounded-md bg-risk-critical/10 px-3 py-2 text-xs text-risk-critical">
-              <AlertCircle size={14} className="mt-0.5 shrink-0" />
-              {error}
-            </div>
-          )}
+          {error && (() => {
+            const isAdminAction = error.toLowerCase().includes('suspended') || error.toLowerCase().includes('disabled')
+            return (
+              <div className={`mb-4 flex items-start gap-2.5 rounded-md px-3 py-3 text-sm ${
+                isAdminAction
+                  ? 'border border-orange-500/30 bg-orange-500/10 text-orange-400'
+                  : 'border border-risk-critical/30 bg-risk-critical/10 text-risk-critical'
+              }`}>
+                {isAdminAction
+                  ? <Lock size={15} className="mt-0.5 shrink-0" />
+                  : <AlertCircle size={15} className="mt-0.5 shrink-0" />
+                }
+                <span>{error}</span>
+              </div>
+            )
+          })()}
 
           <button
             type="submit"
@@ -79,8 +94,19 @@ export default function Login() {
           </button>
         </form>
 
-        <p className="mt-4 text-center text-xs text-text-muted">
-          Dashboard accounts are created by an administrator. Contact your admin for access.
+        <div className="mt-4 flex items-center justify-between rounded-lg border border-base-border bg-base-surface px-4 py-3 text-xs text-text-secondary">
+          <span>Don't have an account?</span>
+          <button
+            type="button"
+            onClick={() => navigate('/signup')}
+            className="font-medium text-accent hover:underline focus:outline-none"
+          >
+            Create account →
+          </button>
+        </div>
+
+        <p className="mt-3 text-center text-[11px] text-text-muted">
+          Dashboard accounts are created by an administrator or requested via sign up.
         </p>
       </div>
     </div>

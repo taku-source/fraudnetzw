@@ -12,6 +12,7 @@ class CustomerCreate(BaseModel):
     phone_number: str
     email: Optional[EmailStr] = None
     national_id: Optional[str] = None
+    occupation: Optional[str] = None
 
 
 class CustomerOut(BaseModel):
@@ -22,6 +23,7 @@ class CustomerOut(BaseModel):
     phone_number: str
     email: Optional[EmailStr] = None
     national_id: Optional[str] = None
+    occupation: Optional[str] = None
     account_status: AccountStatus
     risk_level: RiskLevel
     created_at: datetime

@@ -10,6 +10,7 @@ import {
   listCustomers,
   createCustomer,
   importTransactionsCsv,
+  importCustomersCsv,
   exportTransactionsCsv,
 } from '../lib/api'
 
@@ -33,6 +34,7 @@ export default function Transactions() {
   const [simulationLog, setSimulationLog] = useState([])
   const [customers, setCustomers] = useState([])
   const [uploadLoading, setUploadLoading] = useState(false)
+  const [uploadCustomerLoading, setUploadCustomerLoading] = useState(false)
   const [downloadLoading, setDownloadLoading] = useState(false)
   const [manualTx, setManualTx] = useState({
     sender_id: '',
@@ -86,18 +88,16 @@ export default function Transactions() {
   useEffect(() => {
     if (!simulationOn) return
     let cancelled = false
-    let intervalId = setInterval(async () => {
+    const intervalId = setInterval(async () => {
       if (cancelled) return
       await generateSimulatedTransaction()
-      await refreshTransactions()
-    }, 3000)
-    setSimInterval(intervalId)
+      if (!cancelled) await refreshTransactions()
+    }, 3500)
     return () => {
       cancelled = true
       clearInterval(intervalId)
-      setSimInterval(null)
     }
-  }, [simulationOn])
+  }, [simulationOn]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const filtered = useMemo(() => {
     if (!search.trim()) return transactions
@@ -163,6 +163,26 @@ export default function Transactions() {
     }
   }
 
+  async function importCustomers(event) {
+    const file = event.target.files?.[0]
+    if (!file) return
+    setUploadCustomerLoading(true)
+    setError(null)
+
+    try {
+      const formData = new FormData()
+      formData.append('file', file)
+      const res = await importCustomersCsv(formData)
+      setSimulationLog((log) => [`${new Date().toLocaleTimeString()}: Customers imported (${res.created_count})`, ...log.slice(0, 19)])
+      await ensureCustomers()
+    } catch (err) {
+      setError(err.response?.data?.detail || 'Could not import customers CSV.')
+    } finally {
+      setUploadCustomerLoading(false)
+      event.target.value = ''
+    }
+  }
+
   const exportCsv = useCallback(async () => {
     setDownloadLoading(true)
     setError(null)
@@ -193,11 +213,13 @@ export default function Transactions() {
         return
       }
       const generated = []
+      const occChoices = ['money changer','merchant','small business','cash courier','market vendor','agent','farmer','teacher']
       for (let i = existing.length; i < 4; i += 1) {
         const payload = {
           full_name: `Customer ${i + 1}`,
           phone_number: `+2637${Math.floor(100000000 + Math.random() * 900000000)}`,
           email: `customer${i + 1}@fraudnetzw.co.zw`,
+          occupation: occChoices[Math.floor(Math.random() * occChoices.length)],
         }
         const created = await createCustomer(payload)
         generated.push(created)
@@ -208,8 +230,19 @@ export default function Transactions() {
     }
   }
 
+  // ── Fraud profile templates that the rule engine will flag / block ──────────
+  const FRAUD_PROFILES = [
+    { label: 'Large Amount ($8,500)',        amount: 8500, location: 'Harare, ZW',     ip: '41.78.92.14' },
+    { label: 'Large Amount ($9,900)',        amount: 9900, location: 'Bulawayo, ZW',   ip: '197.218.45.9' },
+    { label: 'Impossible Travel → London',  amount: 3200, location: 'London, UK',     ip: '78.153.212.78' },
+    { label: 'Impossible Travel → Dubai',   amount: 5100, location: 'Dubai, AE',      ip: '91.108.4.55' },
+    { label: 'Impossible Travel → Singapore', amount: 4400, location: 'Singapore, SG', ip: '103.16.200.12' },
+    { label: 'High-Value Foreign Transfer', amount: 7200, location: 'Cape Town, ZA',  ip: '105.27.44.13' },
+    { label: 'Suspicious Mid-Tier',         amount: 5200, location: 'Gweru, ZW',      ip: '196.43.77.201' },
+  ]
+
   function randomAmount() {
-    return Math.round((Math.random() * 9500 + 100) * 100) / 100
+    return Math.round((Math.random() * 2000 + 80) * 100) / 100
   }
 
   function randomLocation() {
@@ -218,33 +251,67 @@ export default function Transactions() {
   }
 
   async function generateSimulatedTransaction() {
-    if (customers.length < 2) {
-      await ensureCustomers()
+    // Always fetch fresh customers to avoid stale closure from setInterval
+    let pool
+    try {
+      pool = await listCustomers()
+    } catch (err) {
+      setSimulationLog((log) => [
+        `${new Date().toLocaleTimeString()}: ⚡ Could not load customers: ${err.response?.data?.detail || err.message}`,
+        ...log.slice(0, 24),
+      ])
       return
     }
-    const sender = customers[Math.floor(Math.random() * customers.length)]
-    let receiver = customers[Math.floor(Math.random() * customers.length)]
-    while (receiver.user_id === sender.user_id) {
-      receiver = customers[Math.floor(Math.random() * customers.length)]
-    }
-    const payload = {
-      sender_id: sender.user_id,
-      receiver_id: receiver.user_id,
-      amount: randomAmount(),
-      currency: 'USD',
-      ip_address: `41.${Math.floor(100 + Math.random() * 155)}.${Math.floor(0 + Math.random() * 255)}.${Math.floor(0 + Math.random() * 255)}`,
-      location: randomLocation(),
-    }
-    try {
-      await createTransaction(payload)
+
+    if (pool.length < 2) {
       setSimulationLog((log) => [
-        `${new Date().toLocaleTimeString()}: ${sender.full_name} → ${receiver.full_name} ${payload.currency} ${payload.amount.toFixed(2)}`,
-        ...log.slice(0, 19),
+        `${new Date().toLocaleTimeString()}: ⚠ Not enough customers (${pool.length}). Run seed.py first.`,
+        ...log.slice(0, 24),
       ])
-    } catch {
-      setSimulationLog((log) => [`${new Date().toLocaleTimeString()}: Simulation failed`, ...log.slice(0, 19)])
+      return
+    }
+
+    const sender   = pool[Math.floor(Math.random() * pool.length)]
+    let   receiver = pool[Math.floor(Math.random() * pool.length)]
+    // Ensure sender !== receiver
+    for (let i = 0; i < 10 && receiver.user_id === sender.user_id; i++) {
+      receiver = pool[Math.floor(Math.random() * pool.length)]
+    }
+    if (receiver.user_id === sender.user_id) return // give up if pool too small
+
+    // 40% of ticks use a fraud profile so the rule engine can block them
+    const useFraud    = Math.random() < 0.4
+    const fraudProfile = useFraud ? FRAUD_PROFILES[Math.floor(Math.random() * FRAUD_PROFILES.length)] : null
+
+    const payload = {
+      sender_id:  sender.user_id,
+      receiver_id: receiver.user_id,
+      amount:     fraudProfile ? fraudProfile.amount : randomAmount(),
+      currency:   'USD',
+      ip_address: fraudProfile
+        ? fraudProfile.ip
+        : `41.${Math.floor(100 + Math.random() * 155)}.${Math.floor(Math.random() * 255)}.${Math.floor(Math.random() * 255)}`,
+      location:   fraudProfile ? fraudProfile.location : randomLocation(),
+    }
+
+    try {
+      const result = await createTransaction(payload)
+      const status    = result?.transaction?.status || 'processed'
+      const label     = fraudProfile ? `[FRAUD] ${fraudProfile.label}` : `${sender.full_name} → ${receiver.full_name}`
+      const statusTag = status === 'blocked' ? ' 🚫 BLOCKED' : status === 'under_review' ? ' ⚠ REVIEW' : ' ✓'
+      setSimulationLog((log) => [
+        `${new Date().toLocaleTimeString()}: ${label} $${payload.amount}${statusTag}`,
+        ...log.slice(0, 24),
+      ])
+    } catch (err) {
+      const detail = err.response?.data?.detail || err.message || 'unknown error'
+      setSimulationLog((log) => [
+        `${new Date().toLocaleTimeString()}: ⚡ Error — ${detail}`,
+        ...log.slice(0, 24),
+      ])
     }
   }
+
 
   async function toggleSimulation() {
     if (!simulationOn) {
@@ -396,14 +463,26 @@ export default function Transactions() {
             </div>
 
             <div className="mt-4">
-              <label className="flex cursor-pointer items-center justify-center rounded-lg border border-dashed border-base-border bg-base-surface px-4 py-8 text-center text-sm text-text-secondary transition hover:border-accent hover:text-text-primary">
-                <Upload size={18} className="mr-2" />
-                <span>{uploadLoading ? 'Uploading…' : 'Upload transaction CSV'}</span>
-                <input type="file" accept=".csv" onChange={importCsv} className="hidden" />
-              </label>
+              <div className="grid gap-3">
+                <label className="flex cursor-pointer items-center justify-center rounded-lg border border-dashed border-base-border bg-base-surface px-4 py-8 text-center text-sm text-text-secondary transition hover:border-accent hover:text-text-primary">
+                  <Upload size={18} className="mr-2" />
+                  <span>{uploadLoading ? 'Uploading…' : 'Upload transaction CSV'}</span>
+                  <input type="file" accept=".csv" onChange={importCsv} className="hidden" />
+                </label>
 
-              <div className="mt-4 rounded-md border border-base-border bg-base-bg p-3 text-xs text-text-secondary">
-                CSV columns: <code>sender_id, receiver_id, amount, currency, device_id, ip_address, location</code>
+                <div className="rounded-md border border-base-border bg-base-bg p-3 text-xs text-text-secondary">
+                  CSV columns: <code>sender_id, receiver_id, amount, currency, device_id, ip_address, location</code>
+                </div>
+
+                <label className="flex cursor-pointer items-center justify-center rounded-lg border border-dashed border-base-border bg-base-surface px-4 py-8 text-center text-sm text-text-secondary transition hover:border-accent hover:text-text-primary">
+                  <Upload size={18} className="mr-2" />
+                  <span>{uploadCustomerLoading ? 'Uploading…' : 'Upload customer CSV'}</span>
+                  <input type="file" accept=".csv" onChange={importCustomers} className="hidden" />
+                </label>
+
+                <div className="rounded-md border border-base-border bg-base-bg p-3 text-xs text-text-secondary">
+                  Customer CSV columns: <code>full_name, phone_number, email, national_id, occupation</code>
+                </div>
               </div>
             </div>
           </div>
@@ -414,35 +493,53 @@ export default function Transactions() {
               <div className="text-xs uppercase tracking-wide text-text-muted">Customers available</div>
               <div className="mt-2 text-lg font-semibold">{customers.length}</div>
             </div>
-            <div className="rounded-lg border border-base-border bg-base-bg p-3 text-sm text-text-primary">
-              <div className="text-xs uppercase tracking-wide text-text-muted">Simulation status</div>
-              <div className="mt-3 flex flex-col gap-3">
-                <div className="text-lg font-semibold text-text-primary">
-                  {simulationOn ? 'Running' : 'Stopped'}
+
+            {/* Simulation Controls */}
+            <div className="rounded-lg border border-base-border bg-base-bg p-3 text-sm text-text-primary space-y-3">
+              <div className="text-xs uppercase tracking-wide text-text-muted">Simulation</div>
+              <div className="flex flex-col gap-2">
+                <div className="text-xs text-text-secondary">
+                  Status: <span className={simulationOn ? 'font-semibold text-green-400' : 'text-text-muted'}>{simulationOn ? 'Running — mixing fraud & legitimate transactions' : 'Stopped'}</span>
                 </div>
                 <button
                   type="button"
                   onClick={toggleSimulation}
-                  className={`rounded-lg px-4 py-2 text-sm font-medium text-white transition ${simulationOn ? 'bg-risk-critical hover:bg-risk-critical/90' : 'bg-accent hover:bg-accent-hover'}`}
+                  className={`w-full rounded-lg px-3 py-2 text-xs font-semibold text-white transition ${simulationOn ? 'bg-risk-critical hover:bg-risk-critical/90' : 'bg-accent hover:bg-accent-hover'}`}
                 >
-                  {simulationOn ? 'Stop simulation' : 'Start simulation'}
+                  {simulationOn ? 'Stop Simulation' : 'Start Simulation'}
                 </button>
+                <p className="text-[11px] text-text-muted">
+                  Each tick sends a transaction. ~40% of ticks use fraud patterns (large amount, foreign location, impossible travel) that the rule engine evaluates and may block.
+                </p>
               </div>
-            <div className="text-xs uppercase tracking-wide text-text-muted">Simulation log</div>
-            <div className="mt-2 h-20 overflow-y-auto text-xs text-text-secondary">
-              {simulationLog.length === 0 ? (
-                <div>No simulated transactions yet.</div>
-              ) : (
-                simulationLog.map((entry, index) => (
-                  <div key={index} className="mb-1">
-                    {entry}
-                  </div>
-                ))
-              )}
             </div>
+
+            {/* Simulation log */}
+            <div className="rounded-lg border border-base-border bg-base-bg p-3 text-sm text-text-primary">
+              <div className="text-xs uppercase tracking-wide text-text-muted mb-2">Live Simulation Log</div>
+              <div className="h-36 overflow-y-auto space-y-0.5 font-mono text-[11px]">
+                {simulationLog.length === 0 ? (
+                  <div className="text-text-muted py-4 text-center">No simulated transactions yet.</div>
+                ) : (
+                  simulationLog.map((entry, index) => (
+                    <div
+                      key={index}
+                      className={`leading-relaxed ${
+                        entry.includes('BLOCKED') ? 'text-risk-critical' :
+                        entry.includes('REVIEW') ? 'text-orange-400' :
+                        entry.includes('error') ? 'text-red-400' :
+                        'text-text-secondary'
+                      }`}
+                    >
+                      {entry}
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+
           </div>
         </div>
-      </div>
 
       {error && (
         <div className="mb-4 rounded-md border border-risk-critical/30 bg-risk-critical/10 px-4 py-3 text-sm text-risk-critical">
@@ -514,16 +611,31 @@ export default function Transactions() {
   )
 }
 
-function TransactionDetailPanel({ transaction, loading, onClose }) {
+function TransactionDetailPanel({ transaction: rawTxData, loading, onClose }) {
+  const tx = rawTxData?.transaction || rawTxData || {}
+  const layerEvals = rawTxData?.layer_evaluations || []
+  const ruleEvals = rawTxData?.rule_evaluations || []
+
+  const rScore = Number(tx.rule_score || 0)
+  const mScore = Number(tx.ml_score || 0)
+  const gScore = Number(tx.graph_score || 0)
+  const bScore = Number(tx.behaviour_score || 0)
+
+  const rContrib = (rScore * 0.40).toFixed(2)
+  const mContrib = (mScore * 0.30).toFixed(2)
+  const gContrib = (gScore * 0.15).toFixed(2)
+  const bContrib = (bScore * 0.15).toFixed(2)
+  const computedFinal = (Number(rContrib) + Number(mContrib) + Number(gContrib) + Number(bContrib)).toFixed(2)
+
   return (
     <div className="fixed inset-0 z-40 flex justify-end bg-black/50" onClick={onClose}>
       <div
-        className="h-full w-full max-w-md overflow-y-auto border-l border-base-border bg-base-surface"
+        className="h-full w-full max-w-lg overflow-y-auto border-l border-base-border bg-base-surface"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between border-b border-base-border px-5 py-4">
           <h2 className="font-display text-sm font-semibold text-text-primary">
-            Transaction detail
+            Transaction Detail & Explainability Audit
           </h2>
           <button
             onClick={onClose}
@@ -534,45 +646,118 @@ function TransactionDetailPanel({ transaction, loading, onClose }) {
           </button>
         </div>
 
-        {loading || !transaction ? (
-          <div className="px-5 py-10 text-center text-sm text-text-muted">Loading…</div>
+        {loading || !tx.transaction_id ? (
+          <div className="px-5 py-10 text-center text-sm text-text-muted">Loading detail audit…</div>
         ) : (
-          <div className="p-5">
-            <div className="flex items-center gap-4">
-              <RiskRing score={transaction.final_score} size={64} strokeWidth={6} />
-              <div>
-                <div className="font-mono text-lg text-text-primary">
-                  {transaction.currency} {transaction.amount.toLocaleString()}
+          <div className="p-5 space-y-6">
+            {/* Header / Summary */}
+            <div className="flex items-center justify-between gap-4 rounded-xl border border-base-border bg-base-bg p-4">
+              <div className="flex items-center gap-4">
+                <RiskRing score={tx.final_score} size={64} strokeWidth={6} />
+                <div>
+                  <div className="font-mono text-lg font-bold text-text-primary">
+                    {tx.currency} {Number(tx.amount || 0).toLocaleString()}
+                  </div>
+                  <div className="mt-1">
+                    <StatusPill status={tx.status} />
+                  </div>
                 </div>
-                <div className="mt-1">
-                  <StatusPill status={transaction.status} />
+              </div>
+              <div className="text-right font-mono text-xs text-text-muted">
+                Final Score: <span className="text-sm font-bold text-text-primary">{tx.final_score}</span> / 100
+              </div>
+            </div>
+
+            {/* Metadata */}
+            <div className="space-y-2 rounded-md border border-base-border bg-base-bg p-3 text-xs">
+              <DetailRow label="Transaction ID" value={tx.transaction_id} mono />
+              <DetailRow label="Sender" value={tx.sender_id} mono />
+              <DetailRow label="Receiver" value={tx.receiver_id} mono />
+              <DetailRow label="Timestamp" value={tx.timestamp ? new Date(tx.timestamp).toLocaleString() : 'N/A'} />
+              {tx.location && <DetailRow label="Location" value={tx.location} />}
+              {tx.ip_address && <DetailRow label="IP address" value={tx.ip_address} mono />}
+            </div>
+
+            {/* Layer Scores with Weights */}
+            <div>
+              <div className="mb-2 text-xs font-medium uppercase tracking-wide text-text-muted">
+                1. Four Risk Detection Layer Scores
+              </div>
+              <div className="grid grid-cols-4 gap-2 text-center">
+                <ScoreChip label="Rule (40%)" value={rScore} contrib={rContrib} />
+                <ScoreChip label="ML (30%)" value={mScore} contrib={mContrib} />
+                <ScoreChip label="Graph (15%)" value={gScore} contrib={gContrib} />
+                <ScoreChip label="Behaviour (15%)" value={bScore} contrib={bContrib} />
+              </div>
+            </div>
+
+            {/* Mathematical Score Calculation Formula */}
+            <div>
+              <div className="mb-2 text-xs font-medium uppercase tracking-wide text-text-muted">
+                2. Decision Engine Mathematical Formula Calculation
+              </div>
+              <div className="rounded-md border border-base-border bg-base-bg p-3 text-xs font-mono space-y-1 text-text-primary">
+                <div className="text-text-muted text-[11px] mb-2 font-sans">
+                  Formula: Final Score = (0.40 × Rule) + (0.30 × ML) + (0.15 × Graph) + (0.15 × Behaviour)
+                </div>
+                <div className="flex justify-between border-b border-base-border/50 pb-1">
+                  <span>(0.40 × {rScore}) Rule Contribution</span>
+                  <span className="font-bold">+{rContrib}</span>
+                </div>
+                <div className="flex justify-between border-b border-base-border/50 pb-1">
+                  <span>(0.30 × {mScore}) ML Model Contribution</span>
+                  <span className="font-bold">+{mContrib}</span>
+                </div>
+                <div className="flex justify-between border-b border-base-border/50 pb-1">
+                  <span>(0.15 × {gScore}) Graph PageRank Contribution</span>
+                  <span className="font-bold">+{gContrib}</span>
+                </div>
+                <div className="flex justify-between border-b border-base-border/50 pb-1">
+                  <span>(0.15 × {bScore}) Behaviour Anomaly Contribution</span>
+                  <span className="font-bold">+{bContrib}</span>
+                </div>
+                <div className="flex justify-between pt-1 text-sm font-bold text-accent">
+                  <span>Aggregated Final Risk Score</span>
+                  <span>= {tx.final_score}</span>
                 </div>
               </div>
             </div>
 
-            <div className="mt-5 space-y-2 rounded-md border border-base-border bg-base-bg p-3 text-xs">
-              <DetailRow label="Transaction ID" value={transaction.transaction_id} mono />
-              <DetailRow label="Sender" value={transaction.sender_id} mono />
-              <DetailRow label="Receiver" value={transaction.receiver_id} mono />
-              <DetailRow label="Timestamp" value={new Date(transaction.timestamp).toLocaleString()} />
-              {transaction.location && <DetailRow label="Location" value={transaction.location} />}
-              {transaction.ip_address && <DetailRow label="IP address" value={transaction.ip_address} mono />}
+            {/* Layer Explanations Audit */}
+            <div>
+              <div className="mb-2 text-xs font-medium uppercase tracking-wide text-text-muted">
+                3. Layer Explanations & Audit Trail
+              </div>
+              <div className="space-y-2">
+                {layerEvals.length > 0 ? (
+                  layerEvals.map((item) => (
+                    <div key={item.evaluation_id} className="rounded-md border border-base-border bg-base-bg p-2.5 text-xs">
+                      <div className="flex items-center justify-between font-semibold text-text-primary capitalize">
+                        <span>Layer: {item.layer_name}</span>
+                        <span className="font-mono text-text-secondary">Score: {item.score}</span>
+                      </div>
+                      <div className="mt-1 text-text-secondary">{item.explanation}</div>
+                    </div>
+                  ))
+                ) : (
+                  <div className="rounded-md border border-base-border bg-base-bg p-3 text-xs text-text-muted">
+                    • <b>Rule Layer:</b> Evaluates custom expert system parameters & threshold points.<br/>
+                    • <b>ML Model Layer:</b> Scikit-learn RandomForestClassifier model inference.<br/>
+                    • <b>Graph Layer:</b> PageRank network centrality over sender/receiver graph.<br/>
+                    • <b>Behaviour Layer:</b> 24-hour transaction velocity & volume anomaly detection.
+                  </div>
+                )}
+              </div>
             </div>
 
-            <div className="mt-5 grid grid-cols-4 gap-2 text-center">
-              <ScoreChip label="Rule" value={transaction.rule_score} />
-              <ScoreChip label="Behaviour" value={transaction.behaviour_score} />
-              <ScoreChip label="ML" value={transaction.ml_score} />
-              <ScoreChip label="Graph" value={transaction.graph_score} />
-            </div>
-
-            {transaction.decision_reason && (
-              <div className="mt-5">
+            {/* Decision Reason */}
+            {tx.decision_reason && (
+              <div>
                 <div className="mb-1.5 text-xs font-medium uppercase tracking-wide text-text-muted">
-                  Decision reason
+                  4. Automated Decision Reason
                 </div>
-                <p className="rounded-md border border-base-border bg-base-bg p-3 text-sm text-text-primary">
-                  {transaction.decision_reason}
+                <p className="rounded-md border border-base-border bg-base-bg p-3 text-xs font-medium text-text-primary">
+                  {tx.decision_reason}
                 </p>
               </div>
             )}
@@ -582,6 +767,7 @@ function TransactionDetailPanel({ transaction, loading, onClose }) {
     </div>
   )
 }
+
 
 function DetailRow({ label, value, mono }) {
   return (
@@ -594,11 +780,13 @@ function DetailRow({ label, value, mono }) {
   )
 }
 
-function ScoreChip({ label, value }) {
+function ScoreChip({ label, value, contrib }) {
   return (
-    <div className="rounded-md border border-base-border bg-base-bg py-2">
-      <div className="font-mono text-sm text-text-primary">{Math.round(value || 0)}</div>
-      <div className="mt-0.5 text-[10px] uppercase tracking-wide text-text-muted">{label}</div>
+    <div className="rounded-md border border-base-border bg-base-bg py-2 px-1">
+      <div className="font-mono text-sm font-bold text-text-primary">{Math.round(value || 0)}</div>
+      {contrib && <div className="font-mono text-[10px] text-accent font-semibold">+{contrib} pts</div>}
+      <div className="mt-0.5 text-[9px] uppercase tracking-wide text-text-muted">{label}</div>
     </div>
   )
 }
+

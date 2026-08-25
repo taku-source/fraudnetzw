@@ -1,6 +1,7 @@
 node_modules
 frontend/dist/
 backend/venv/
+backend/.venv311/
 backend/dev.db
 backend/.env
 **/__pycache__/

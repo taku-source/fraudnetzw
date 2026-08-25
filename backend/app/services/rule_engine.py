@@ -328,4 +328,20 @@ def evaluate_transaction(db: Session, tx: Transaction) -> RuleEngineResult:
                 result.hard_block_reason = f"Hard-block rule '{rule.name}' triggered: {explanation}"
 
     result.rule_score = min(100.0, float(total_points))
+    # Occupation-based adjustment (light touch): increase score for known high-risk occupations
+    try:
+        sender = None
+        if hasattr(tx, 'sender') and tx.sender:
+            sender = tx.sender
+        else:
+            from app.models.customer import Customer
+            sender = db.query(Customer).filter(Customer.user_id == tx.sender_id).first()
+        if sender and getattr(sender, 'occupation', None):
+            occ = sender.occupation.lower()
+            if any(k in occ for k in ['money changer', 'cash courier', 'agent', 'hawala', 'money transfer']):
+                result.rule_score = min(100.0, result.rule_score + 20)
+            elif any(k in occ for k in ['merchant', 'market vendor', 'small business']):
+                result.rule_score = min(100.0, result.rule_score + 8)
+    except Exception:
+        pass
     return result

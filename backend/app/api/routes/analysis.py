@@ -11,6 +11,8 @@ from app.services.graph_service import compute_graph_score
 from app.core.deps import require_role
 from app.models.enums import UserRole
 from collections import defaultdict
+import uuid
+
 
 router = APIRouter(prefix="/api/analysis", tags=["Analysis"])
 analyst_or_admin = require_role(UserRole.ADMINISTRATOR, UserRole.FRAUD_ANALYST)
@@ -153,8 +155,14 @@ def graph_stats(
 
 @router.get('/node/{node_id}/transactions')
 def node_transactions(node_id: str, limit: int = 200, window_hours: Optional[int] = None, db: Session = Depends(get_db), _user=Depends(analyst_or_admin)):
+    # Transaction.sender_id/receiver_id are UUID columns; convert incoming node_id string to UUID
+    try:
+        node_uuid = uuid.UUID(node_id)
+    except Exception:
+        raise HTTPException(status_code=400, detail="Invalid node_id UUID")
+
     query = db.query(Transaction).filter(
-        (Transaction.sender_id == node_id) | (Transaction.receiver_id == node_id)
+        (Transaction.sender_id == node_uuid) | (Transaction.receiver_id == node_uuid)
     ).order_by(Transaction.timestamp.desc())
     if window_hours:
         cutoff = datetime.utcnow() - timedelta(hours=window_hours)

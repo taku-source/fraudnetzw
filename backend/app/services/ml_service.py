@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.models.transaction import Transaction
+from app.models.customer import Customer
 
 _MODEL = None
 
@@ -46,14 +47,43 @@ def get_ml_score(db: Session, tx: Transaction) -> float:
         score = min(100.0, base * 0.6 + 10.0)
         return round(score, 2)
 
-    # Prepare feature vector - this backend doesn't have a canonical
-    # feature transformer, so attempt a few common interfaces.
+    # Prepare feature vector - include an occupation-derived numeric score if available.
+    # Occupation score: map known high-risk occupations to higher numeric values.
+    occupation_score = 0.0
+    try:
+        sender = None
+        if hasattr(tx, 'sender') and tx.sender:
+            sender = tx.sender
+        else:
+            sender = db.query(Customer).filter(Customer.user_id == tx.sender_id).first()
+        if sender and getattr(sender, 'occupation', None):
+            occ = sender.occupation.lower()
+            # simple mapping — extend as needed
+            high_risk = ['money changer', 'cash courier', 'agent', 'hawala', 'money transfer']
+            medium_risk = ['merchant', 'market vendor', 'small business']
+            if any(k in occ for k in high_risk):
+                occupation_score = 80.0
+            elif any(k in occ for k in medium_risk):
+                occupation_score = 50.0
+            else:
+                occupation_score = 10.0
+    except Exception:
+        occupation_score = 0.0
+
+    # Prepare base feature vector
     features = [
         float(tx.amount or 0.0),
         float(tx.rule_score or 0.0),
         float(tx.behaviour_score or 0.0),
         float(tx.graph_score or 0.0),
     ]
+    # If model expects occupation as an input feature, append it
+    try:
+        expected = getattr(model, 'n_features_in_', None)
+        if expected and int(expected) == len(features) + 1:
+            features = features + [float(occupation_score)]
+    except Exception:
+        pass
     X = [features]
     try:
         if hasattr(model, "predict_proba"):
@@ -68,5 +98,6 @@ def get_ml_score(db: Session, tx: Transaction) -> float:
     except Exception:
         # On any error, fallback to heuristic
         base = float(tx.rule_score or 0.0)
-        score = min(100.0, base * 0.6 + 10.0)
+        # include occupation_score in fallback heuristic
+        score = min(100.0, base * 0.55 + float(occupation_score) * 0.15 + 10.0)
         return round(score, 2)

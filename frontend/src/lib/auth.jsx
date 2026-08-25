@@ -22,10 +22,21 @@ export function AuthProvider({ children }) {
       setUser(me)
       return me
     } catch (err) {
-      const message =
-        err.response?.status === 401
-          ? 'Incorrect email or password.'
-          : 'Could not reach the FraudNetZW API. Check the backend is running.'
+      // Use the exact detail message the backend sends so suspended/disabled
+      // accounts see a clear admin-action message, not a misleading credential error.
+      const apiDetail = err.response?.data?.detail
+      const httpStatus = err.response?.status
+
+      let message
+      if (apiDetail) {
+        // Trust the API's own message (covers 401 wrong creds, 403 suspended/disabled)
+        message = apiDetail
+      } else if (httpStatus) {
+        message = `Login failed (${httpStatus}). Please try again.`
+      } else {
+        message = 'Could not reach the FraudNetZW API. Check the backend is running.'
+      }
+
       setError(message)
       throw err
     } finally {

@@ -20,6 +20,7 @@ class Customer(Base):
     phone_number = Column(String(30), unique=True, nullable=False, index=True)
     email = Column(String(150), unique=True, nullable=True)
     national_id = Column(String(50), unique=True, nullable=True)
+    occupation = Column(String(100), nullable=True)
     account_status = Column(Enum(AccountStatus), nullable=False, default=AccountStatus.ACTIVE)
     risk_level = Column(Enum(RiskLevel), nullable=False, default=RiskLevel.LOW)
     created_at = Column(DateTime, default=datetime.utcnow)

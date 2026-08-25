@@ -1,12 +1,11 @@
 import { NavLink } from 'react-router-dom'
-import { LayoutGrid, ArrowLeftRight, ShieldAlert, ShieldCheck, LogOut, Share2, Bell, FileText } from 'lucide-react'
+import { LayoutGrid, ArrowLeftRight, ShieldAlert, ShieldCheck, LogOut, Share2 } from 'lucide-react'
 import { useAuth } from '../lib/auth'
 
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: LayoutGrid, end: true },
   { to: '/transactions', label: 'Transactions', icon: ArrowLeftRight },
-  { to: '/alerts', label: 'Alerts', icon: Bell },
-  { to: '/reports', label: 'Reports', icon: FileText },
+  { to: '/customers', label: 'Customers', icon: LayoutGrid },
   { to: '/account', label: 'Account', icon: ShieldCheck },
   { to: '/rules', label: 'Fraud rules', icon: ShieldAlert, adminOnly: true },
   { to: '/graph', label: 'Graph', icon: Share2 },

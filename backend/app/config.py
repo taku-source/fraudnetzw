@@ -16,10 +16,10 @@ class Settings(BaseSettings):
     # Graph analysis
     GRAPH_ANALYSIS_ENABLED: bool = False
     # Scoring weights (sum not strictly enforced; normalized at runtime)
-    WEIGHT_RULE: float = 0.5
-    WEIGHT_ML: float = 0.3
-    WEIGHT_GRAPH: float = 0.2
-    WEIGHT_BEHAVIOUR: float = 0.0
+    WEIGHT_RULE: float = 0.40
+    WEIGHT_ML: float = 0.30
+    WEIGHT_GRAPH: float = 0.15
+    WEIGHT_BEHAVIOUR: float = 0.15
 
     # Decision Engine thresholds based on the final weighted score
     FINAL_BLOCK_THRESHOLD: float = 80.0

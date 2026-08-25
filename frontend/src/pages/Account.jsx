@@ -1,17 +1,9 @@
 import { useEffect, useState } from 'react'
-import { ShieldCheck, User, Lock, AlertTriangle, X, Trash2 } from 'lucide-react'
+import { ShieldCheck, User, Lock, AlertTriangle } from 'lucide-react'
 import Layout from '../components/Layout'
 import StatusPill from '../components/StatusPill'
 import { useAuth } from '../lib/auth'
-import {
-  fetchCurrentUser,
-  updateCurrentUser,
-  updateCurrentPassword,
-  listUsers,
-  updateUserStatus,
-  updateUser,
-  deleteUser,
-} from '../lib/api'
+import { fetchCurrentUser, updateCurrentUser, updateCurrentPassword, listUsers, updateUserStatus } from '../lib/api'
 
 export default function Account() {
   const { user, refreshUser } = useAuth()
@@ -22,10 +14,6 @@ export default function Account() {
   const [pwdSaving, setPwdSaving] = useState(false)
   const [error, setError] = useState('')
   const [users, setUsers] = useState([])
-  const [editingUser, setEditingUser] = useState(null)
-  const [editForm, setEditForm] = useState({})
-  const [editSaving, setEditSaving] = useState(false)
-  const [deletingId, setDeletingId] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -96,45 +84,6 @@ export default function Account() {
       setUsers((prev) => prev.map((u) => (u.system_user_id === updated.system_user_id ? updated : u)))
     } catch (err) {
       setError(err.response?.data?.detail || 'Could not update analyst status.')
-    }
-  }
-
-  function startEdit(u) {
-    setEditingUser(u.system_user_id)
-    setEditForm({
-      full_name: u.full_name,
-      email: u.email,
-      phone_number: u.phone_number || '',
-      department: u.department || '',
-    })
-  }
-
-  async function saveEdit() {
-    setEditSaving(true)
-    setError('')
-    try {
-      const updated = await updateUser(editingUser, editForm)
-      setUsers((prev) => prev.map((u) => (u.system_user_id === updated.system_user_id ? updated : u)))
-      setEditingUser(null)
-      setStatus('User updated successfully.')
-    } catch (err) {
-      setError(err.response?.data?.detail || 'Could not update user.')
-    } finally {
-      setEditSaving(false)
-    }
-  }
-
-  async function confirmDelete(userId) {
-    setDeletingId(userId)
-    setError('')
-    try {
-      await deleteUser(userId)
-      setUsers((prev) => prev.filter((u) => u.system_user_id !== userId))
-      setStatus('User deleted successfully.')
-    } catch (err) {
-      setError(err.response?.data?.detail || 'Could not delete user.')
-    } finally {
-      setDeletingId(null)
     }
   }
 
@@ -234,124 +183,66 @@ export default function Account() {
 
         {user?.role === 'administrator' && (
           <section className="rounded-xl border border-base-border bg-base-surface p-6 shadow-sm">
-            <div className="mb-6 flex items-center gap-3 text-lg font-semibold text-text-primary">
-              <User size={20} /> Analyst accounts
+            <div className="mb-6 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 text-lg font-semibold text-text-primary">
+                <User size={20} /> Analyst Accounts
+              </div>
+              <span className="rounded-full bg-accent/10 px-2.5 py-0.5 text-xs font-medium text-accent">
+                {users.filter(u => u.role === 'fraud_analyst').length} analyst{users.filter(u => u.role === 'fraud_analyst').length !== 1 ? 's' : ''}
+              </span>
             </div>
-            <div className="space-y-4">
-              {users.length === 0 ? (
+            <div className="space-y-3">
+              {users.filter(u => u.role === 'fraud_analyst').length === 0 ? (
                 <div className="rounded-lg border border-base-border bg-base-bg p-4 text-sm text-text-muted">
                   No analyst accounts found.
                 </div>
               ) : (
-                users.map((analyst) => (
-                  <div key={analyst.system_user_id} className="rounded-xl border border-base-border bg-base-bg p-4">
-                    {editingUser === analyst.system_user_id ? (
-                      <div className="space-y-3">
+                users
+                  .filter(u => u.role === 'fraud_analyst')
+                  .map((analyst) => (
+                    <div key={analyst.system_user_id} className="rounded-xl border border-base-border bg-base-bg p-4">
+                      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                         <div>
-                          <label className="mb-1 block text-xs font-medium text-text-secondary">Full name</label>
-                          <input
-                            value={editForm.full_name || ''}
-                            onChange={(e) => setEditForm({ ...editForm, full_name: e.target.value })}
-                            className="w-full rounded-md border border-base-border bg-base-surface px-3 py-2 text-sm"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-medium text-text-secondary">Email</label>
-                          <input
-                            type="email"
-                            value={editForm.email || ''}
-                            onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
-                            className="w-full rounded-md border border-base-border bg-base-surface px-3 py-2 text-sm"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-medium text-text-secondary">Phone</label>
-                          <input
-                            value={editForm.phone_number || ''}
-                            onChange={(e) => setEditForm({ ...editForm, phone_number: e.target.value })}
-                            className="w-full rounded-md border border-base-border bg-base-surface px-3 py-2 text-sm"
-                          />
-                        </div>
-                        <div>
-                          <label className="mb-1 block text-xs font-medium text-text-secondary">Department</label>
-                          <input
-                            value={editForm.department || ''}
-                            onChange={(e) => setEditForm({ ...editForm, department: e.target.value })}
-                            className="w-full rounded-md border border-base-border bg-base-surface px-3 py-2 text-sm"
-                          />
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={saveEdit}
-                            disabled={editSaving}
-                            className="rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-white transition hover:bg-accent-hover disabled:opacity-60"
-                          >
-                            {editSaving ? 'Saving…' : 'Save'}
-                          </button>
-                          <button
-                            onClick={() => setEditingUser(null)}
-                            className="rounded-md border border-base-border px-3 py-1.5 text-xs text-text-secondary transition hover:bg-base-raised"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="flex items-center justify-between gap-4">
-                          <div>
-                            <div className="font-medium text-text-primary">{analyst.full_name}</div>
-                            <div className="text-xs text-text-muted">{analyst.email}</div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-medium text-text-primary">{analyst.full_name}</span>
+                            <span className="rounded bg-accent/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">Analyst</span>
                           </div>
-                          <div className="inline-flex items-center gap-2 text-sm text-text-secondary">
-                            <StatusPill status={analyst.account_status} />
-                            <button
-                              onClick={() => startEdit(analyst)}
-                              className="rounded-md border border-base-border px-2 py-1 text-xs text-text-secondary hover:bg-base-raised hover:text-text-primary"
-                            >
-                              Edit
-                            </button>
-                            <button
-                              onClick={() => {
-                                if (window.confirm('Delete this user? This cannot be undone.')) {
-                                  confirmDelete(analyst.system_user_id)
-                                }
-                              }}
-                              disabled={deletingId === analyst.system_user_id}
-                              className="rounded-md border border-base-border px-2 py-1 text-xs text-risk-critical hover:bg-risk-critical/10 disabled:opacity-60"
-                            >
-                              <Trash2 size={12} />
-                            </button>
-                          </div>
+                          <div className="mt-0.5 text-xs text-text-muted">{analyst.email}</div>
+                          {analyst.department && (
+                            <div className="mt-0.5 text-xs text-text-muted">{analyst.department}</div>
+                          )}
                         </div>
-                        <div className="mt-3 flex flex-wrap gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <StatusPill status={analyst.account_status} />
                           <button
                             onClick={() => handleStatusChange(analyst.system_user_id, 'active')}
-                            className="rounded-md bg-emerald-500 px-3 py-1 text-xs text-white transition hover:bg-emerald-600"
+                            disabled={analyst.account_status === 'active'}
+                            className="rounded-md bg-emerald-600 px-3 py-1 text-xs font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Activate
                           </button>
                           <button
                             onClick={() => handleStatusChange(analyst.system_user_id, 'suspended')}
-                            className="rounded-md bg-orange-500 px-3 py-1 text-xs text-white transition hover:bg-orange-600"
+                            disabled={analyst.account_status === 'suspended'}
+                            className="rounded-md bg-orange-500 px-3 py-1 text-xs font-medium text-white transition hover:bg-orange-400 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Suspend
                           </button>
                           <button
                             onClick={() => handleStatusChange(analyst.system_user_id, 'disabled')}
-                            className="rounded-md bg-red-500 px-3 py-1 text-xs text-white transition hover:bg-red-600"
+                            disabled={analyst.account_status === 'disabled'}
+                            className="rounded-md bg-red-600 px-3 py-1 text-xs font-medium text-white transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40"
                           >
                             Disable
                           </button>
                         </div>
-                      </>
-                    )}
-                  </div>
-                ))
+                      </div>
+                    </div>
+                  ))
               )}
             </div>
-            <div className="mt-6 rounded-lg border border-base-border bg-base-bg p-4 text-sm text-text-secondary">
-              Use these controls to monitor analyst accounts, update their details, or remove access.
+            <div className="mt-4 rounded-lg border border-base-border bg-base-bg p-3 text-xs text-text-muted">
+              <strong className="text-text-secondary">Note:</strong> Only Fraud Analyst accounts are shown here. Administrator accounts cannot be managed through this panel.
             </div>
           </section>
         )}

@@ -32,9 +32,13 @@ router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 def register(
     payload: SystemUserCreate,
     db: Session = Depends(get_db),
-    # Only an existing administrator can create new dashboard accounts.
-    _admin=Depends(require_role(UserRole.ADMINISTRATOR)),
 ):
+    """
+    Public self-registration endpoint.
+    Always creates a FRAUD_ANALYST account — the role field in the
+    payload is intentionally ignored so that nobody can self-promote
+    to administrator. Admins must be created directly in the database.
+    """
     if get_user_by_email(db, payload.email):
         raise HTTPException(status_code=400, detail="Email already registered")
     user = create_system_user(
@@ -44,16 +48,17 @@ def register(
         password=payload.password,
         phone_number=payload.phone_number,
         department=payload.department,
-        role=payload.role,
+        role=UserRole.FRAUD_ANALYST,   # always analyst — never trust client-supplied role
     )
     return user
 
 
 @router.post("/login", response_model=Token)
 def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depends(get_db)):
+    # authenticate_user raises HTTPException with the exact reason:
+    #   401 → wrong email / password
+    #   403 → account suspended or disabled
     user = authenticate_user(db, form_data.username, form_data.password)
-    if not user:
-        raise HTTPException(status_code=401, detail="Incorrect email or password")
     token = create_access_token(data={"sub": str(user.system_user_id), "role": user.role.value})
     return Token(access_token=token)
 
@@ -110,11 +115,19 @@ def update_user_status(
     current_user=Depends(require_role(UserRole.ADMINISTRATOR)),
     db: Session = Depends(get_db),
 ):
-    user = db.query(SystemUser).filter(SystemUser.system_user_id == user_id).first()
+    import uuid as _uuid
+    try:
+        parsed_id = _uuid.UUID(user_id)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid user ID format")
+
+    user = db.query(SystemUser).filter(SystemUser.system_user_id == parsed_id).first()
     if user is None:
         raise HTTPException(status_code=404, detail="User not found")
     if user.role != UserRole.FRAUD_ANALYST:
-        raise HTTPException(status_code=403, detail="Only analyst accounts can be managed here")
+        raise HTTPException(status_code=403, detail="Only Fraud Analyst accounts can be managed this way")
+    if str(user.system_user_id) == str(current_user.system_user_id):
+        raise HTTPException(status_code=403, detail="You cannot change your own account status")
     if payload.account_status not in (AccountStatus.ACTIVE, AccountStatus.SUSPENDED, AccountStatus.DISABLED):
         raise HTTPException(status_code=400, detail="Invalid account status")
     user.account_status = payload.account_status
